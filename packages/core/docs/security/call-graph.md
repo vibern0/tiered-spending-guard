@@ -455,3 +455,7 @@ The guard decodes that call, checks its GLD recipient and projected daily total,
 ### Sponsored cancellation of one queued GLD withdrawal
 
 For the cancellation-enabled installation, the primary and configured secondary each sign the same typed `CancelWithdrawal(userOpHash, guard, delay)` approval. The signed operation includes the full GLD transfer, the selected FIFO head number, and an approval deadline. The verified router reconstructs the Delay transfer hash and requests exactly `setTxNonce(head + 1)` through the Safe. The guard checks the active router runtime, live head, queue bounds, stored hash and canonical one-step call before arming its module hooks. The router verifies the resulting head. A stale request reverts atomically even if the next queued transfer has the same recipient and amount. Queuing and execution use their existing authorizations.
+
+## Local static wallet USDC fixture, 24 November 2026
+
+New disposable chains use the six-decimal LocalUsdc mock with 10,000,000 base units for X and 30,000,000 for Y. The wallet pins its runtime, rejects fractional inputs beyond six places, and encodes the exact mock address in each protected transfer. The router retains its deployed EIP-712 domain string `GLD Instant Send`. Older GLD fixture runtimes fail the USDC wallet preflight. On Sepolia the existing write boundary is the loopback backend. The [static router rollout proposal](../superpowers/specs/2026-11-24-static-wallet-sepolia-rollout-design.md) describes the prerequisites for a separate public installation.

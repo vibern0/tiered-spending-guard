@@ -5,7 +5,7 @@ import {
   getAddress,
   http,
   parseAbi,
-  parseEther,
+  parseUnits,
   zeroAddress,
 } from "viem";
 
@@ -76,12 +76,19 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   expect(config.bundlerUrl).toBe(config.rpcUrl);
   const chain = createPublicClient({ transport: http(config.rpcUrl) });
   expect(await chain.getChainId()).toBe(31337);
+  const tokenMetadata = { address: config.token, abi: erc20Abi };
+  expect(
+    await chain.readContract({ ...tokenMetadata, functionName: "decimals" }),
+  ).toBe(6);
+  expect(
+    await chain.readContract({ ...tokenMetadata, functionName: "symbol" }),
+  ).toBe("USDC");
   const keys = await virtualPasskeys(page);
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const amount = page.getByLabel("Amount (GLD)");
+  const amount = page.getByLabel("Amount (USDC)");
   const queue = page.getByRole("region", { name: "Withdrawal queue" });
   const entry = (n) =>
-    queue.getByRole("article").filter({ hasText: `#${n} · 20 GLD` });
+    queue.getByRole("article").filter({ hasText: `#${n} · 20 USDC` });
   const tokenBalance = (owner) =>
     chain.readContract({
       address: config.token,
@@ -93,9 +100,9 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   const startingRecipientBalance = await tokenBalance(recipient);
   let safe;
   const balance = async (inSafe, received) => {
-    expect(await tokenBalance(safe)).toBe(parseEther(inSafe));
+    expect(await tokenBalance(safe)).toBe(parseUnits(inSafe, 6));
     expect(await tokenBalance(recipient)).toBe(
-      startingRecipientBalance + parseEther(received),
+      startingRecipientBalance + parseUnits(received, 6),
     );
   };
   const guardSlots = () =>
@@ -116,7 +123,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     await expect(
       page.getByText(/Wallet ready · tiered spending is off/),
     ).toBeVisible();
-    await expect(page.getByText("100 GLD", { exact: true })).toBeVisible();
+    await expect(page.getByText("100 USDC", { exact: true })).toBeVisible();
     safe = getAddress(await page.locator("p.address").innerText());
     expect(await chain.getCode({ address: safe })).toMatch(/^0x[0-9a-f]+$/i);
     expect(await guardSlots()).toEqual([zeroAddress, zeroAddress]);
@@ -125,8 +132,8 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   });
   await test.step("Enroll the secondary and enable the same guard in both Safe slots", async () => {
     await button("Settings").click();
-    await page.getByLabel("Approved GLD recipient").fill(recipient);
-    await button("Enable protected GLD transfers").click();
+    await page.getByLabel("Approved USDC recipient").fill(recipient);
+    await button("Enable protected USDC transfers").click();
     await expect(page.getByText(/Enabled · verified onchain/)).toBeVisible();
     const [transactionGuard, moduleGuard] = await guardSlots();
     expect(transactionGuard).not.toBe(zeroAddress);
@@ -136,32 +143,36 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     await button("← Wallet").click();
     await expect(page.getByText(safe, { exact: true })).toBeVisible();
   });
+  await amount.fill("0.0000001");
+  await expect(button("Send USDC")).toBeDisabled();
+  await amount.fill("0.000001");
+  await expect(button("Send USDC")).toBeEnabled();
   const [primary, secondary] = keys.enrolled;
   for (const [value, ids, baseUsed, totalUsed] of [
     ["1", [primary], "1", "1"],
     ["9.1", [primary, secondary], "10", "10.1"],
   ]) {
-    await test.step(`Send ${value} GLD with ${ids.length} passkey approval(s)`, async () => {
+    await test.step(`Send ${value} USDC with ${ids.length} passkey approval(s)`, async () => {
       await amount.fill(value);
       await keys.confirm(ids, async () => {
-        await button("Send GLD").click();
+        await button("Send USDC").click();
         await expect(
-          page.getByText(`Sent ${value} GLD to`, { exact: false }),
+          page.getByText(`Sent ${value} USDC to`, { exact: false }),
         ).toBeVisible();
       });
       await expect(
-        page.getByText(`${baseUsed} / 10 GLD`, { exact: true }),
+        page.getByText(`${baseUsed} / 10 USDC`, { exact: true }),
       ).toBeVisible();
       await expect(
-        page.getByText(`${totalUsed} / 30 GLD`, { exact: true }),
+        page.getByText(`${totalUsed} / 30 USDC`, { exact: true }),
       ).toBeVisible();
     });
   }
   for (const n of [0, 1]) {
-    await test.step(`Queue the full 20 GLD as withdrawal #${n} with both passkeys`, async () => {
+    await test.step(`Queue the full 20 USDC as withdrawal #${n} with both passkeys`, async () => {
       await amount.fill("20");
       await keys.confirm([primary, secondary], async () => {
-        await button("Queue GLD").click();
+        await button("Queue USDC").click();
         await expect(entry(n)).toBeVisible();
       });
       await balance("89.9", "10.1");
@@ -196,14 +207,14 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     });
     await expect(queue.getByText("No pending withdrawals.")).toBeVisible();
     await expect(
-      page.getByText("10.1 / 30 GLD", { exact: true }),
+      page.getByText("10.1 / 30 USDC", { exact: true }),
     ).toBeVisible();
     await expect(
       page
         .getByText("Delayed withdrawals executed")
         .locator("..")
         .locator("dd"),
-    ).toHaveText("20 GLD");
+    ).toHaveText("20 USDC");
     await balance("69.9", "30.1");
   });
   await test.step("Verify cooldown and sponsorship against EntryPoint receipts", async () => {
@@ -247,4 +258,22 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     }
     expect(await chain.getBalance({ address: safe })).toBe(0n);
   });
+});
+
+test("an old GLD manifest cannot open a USDC wallet", async ({ page }) => {
+  await page.route("**/local.json", async (route) => {
+    const response = await route.fetch();
+    const manifest = await response.json();
+    // Runtime hash of the previous 18-decimal ERC20Mock fixture.
+    manifest.hashes.token =
+      "0x14ae8b3e55ca9783819bbe758406f5bbd5ab40656066110c299e8de1cb0e8ed6";
+    await route.fulfill({ json: manifest });
+  });
+  await page.goto("/");
+  await expect(
+    page.getByText(/does not match the reviewed USDC token profile/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Create wallet" }),
+  ).toBeDisabled();
 });

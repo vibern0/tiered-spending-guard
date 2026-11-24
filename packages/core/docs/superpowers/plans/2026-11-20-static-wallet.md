@@ -83,3 +83,9 @@ The GLD rehearsal replaces the native-transfer preset for new local installation
 
 - [x] Make `npm run wallet:test` own a disposable Hardhat chain and Chromium session. Exercise wallet creation, opt-in protection, both instant tiers, two identical queue entries, cancellation, execution after cooldown and sponsored receipts with virtual passkeys.
 - [x] Replace the static wallet's Vitest files and manual smoke script with the Playwright scenario.
+
+## USDC fixture and proposed Sepolia rollout
+
+- [x] Use six-decimal mock USDC for local balances, funding, limits and transfers. Pass the static wallet build and the Playwright scenario including precision checks, both instant tiers, cancellation, timed execution and sponsor charges.
+- [x] Verify Circle’s Ethereum Sepolia USDC identity through two providers. Document the [public router rollout proposal](../specs/2026-11-24-static-wallet-sepolia-rollout-design.md).
+- [ ] Resolve the public router scope and prerequisite evidence before Sepolia activation. Live provider admission and router receipts remain outstanding.

@@ -100,7 +100,7 @@ export async function readQueue(
         args.operation !== 0 ||
         created === 0n
       )
-        throw Error("Queued action does not match the reviewed GLD transfer.");
+        throw Error("Queued action does not match the reviewed USDC transfer.");
       const call = decodeFunctionData({ abi: erc20Abi, data: args.data });
       if (
         call.functionName !== "transfer" ||
@@ -126,7 +126,7 @@ export async function readQueue(
   );
 }
 
-// For the pinned GLD mock, transfer emits exactly one log before the Safe records
+// For the pinned USDC mock, transfer emits exactly one log before the Safe records
 // the successful Delay module call. Match log positions even in multi-operation bundles.
 export async function delayedUsage(
   client: PublicClient,

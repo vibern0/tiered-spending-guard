@@ -17,7 +17,7 @@ const payerArtifact = require("@account-abstraction/contracts/artifacts/Verifyin
 const EP = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
 const port = Number(process.env.STATIC_WALLET_RPC_PORT || 8547);
 const fundedSafe = "0x614f2F5011b9C329770576be59Ae294a6e7D9fdC";
-const tokenUnit = 10n ** 18n;
+const tokenUnit = 10n ** 6n;
 const rpcUrl = "http://127.0.0.1:" + port;
 const safe = (name) =>
   require(
@@ -106,7 +106,7 @@ async function main() {
       await client.getCode({ address: manifest[name] }),
     );
   }
-  const tokenArtifact = await hre.artifacts.readArtifact("ERC20Mock");
+  const tokenArtifact = await hre.artifacts.readArtifact("LocalUsdc");
   manifest.token = await deploy(tokenArtifact, [
     wallet.account.address,
     1_000_000n * tokenUnit,
@@ -125,7 +125,7 @@ async function main() {
       (await client.waitForTransactionReceipt({ hash: tx })).status !==
       "success"
     )
-      throw Error("Local GLD funding failed");
+      throw Error("Local USDC funding failed");
   }
   await fundDemoSafe(fundedSafe, 1000n);
   const entry = { address: EP, abi: entryArtifact.abi };

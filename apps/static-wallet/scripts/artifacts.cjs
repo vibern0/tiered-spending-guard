@@ -29,7 +29,7 @@ const items = {
   router: local("Safe4337InstantRouter.sol/Safe4337InstantRouter.json"),
   guard: local("TieredSpendingGuard4337.sol/TieredSpendingGuard4337.json"),
   delay: local("test/ZodiacDelayV1_1_1.sol/ZodiacDelayV1_1_1.json"),
-  token: local("test/ERC20Mock.sol/ERC20Mock.json"),
+  token: local("test/LocalUsdc.sol/LocalUsdc.json"),
 };
 fs.writeFileSync(
   path.resolve(__dirname, "../src/artifacts.json"),

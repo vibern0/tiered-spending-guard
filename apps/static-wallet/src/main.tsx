@@ -1,4 +1,3 @@
-import { formatUnits } from "viem";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -9,7 +8,7 @@ import {
   type WalletState,
   type Manifest,
 } from "./wallet";
-import { transferTier, tokenAmount } from "./transfer";
+import { formatTokenAmount, transferTier, tokenAmount } from "./transfer";
 import { queueStatus, type Queued } from "./queue";
 import { useSpending } from "./useSpending";
 import "./style.css";
@@ -88,7 +87,7 @@ function App() {
           setRecipient(stored?.recipient ?? manifest.recipient);
           setState(stored ? await w.inspect(stored) : undefined);
           if (stored)
-            setBalance(formatUnits(await w.tokenBalance(stored.safe), 18));
+            setBalance(formatTokenAmount(await w.tokenBalance(stored.safe)));
         });
         setMessage("");
       } catch (e) {
@@ -130,7 +129,7 @@ function App() {
           if (!tier) throw Error("Review the amount and current usage first.");
           const result = await wallet.send(r, recipient, amount, tier);
           setConfirmation(
-            `${result === "delayed" ? "Queued" : "Sent"} ${amount} GLD to ${recipient}.`,
+            `${result === "delayed" ? "Queued" : "Sent"} ${amount} USDC to ${recipient}.`,
           );
         } else if (
           (action === "cancel" || action === "execute") &&
@@ -144,7 +143,7 @@ function App() {
         }
         if (r) {
           setState(await wallet.inspect(r));
-          setBalance(formatUnits(await wallet.tokenBalance(r.safe), 18));
+          setBalance(formatTokenAmount(await wallet.tokenBalance(r.safe)));
         }
         setMessage("");
       });
@@ -211,7 +210,7 @@ function App() {
             {!settings ? (
               <>
                 <div className="balance">
-                  {balance ?? "—"} <span>GLD</span>
+                  {balance ?? "—"} <span>USDC</span>
                 </div>
                 <p>
                   {state === "enabled"
@@ -230,15 +229,19 @@ function App() {
                     <dl className="usage">
                       <div>
                         <dt>One-passkey threshold</dt>
-                        <dd>{formatUnits(snapshot.onePasskey, 18)} / 10 GLD</dd>
+                        <dd>
+                          {formatTokenAmount(snapshot.onePasskey)} / 10 USDC
+                        </dd>
                       </div>
                       <div>
                         <dt>Total instant spending</dt>
-                        <dd>{formatUnits(snapshot.combined, 18)} / 30 GLD</dd>
+                        <dd>
+                          {formatTokenAmount(snapshot.combined)} / 30 USDC
+                        </dd>
                       </div>
                       <div>
                         <dt>Delayed withdrawals executed</dt>
-                        <dd>{formatUnits(snapshot.delayed, 18)} GLD</dd>
+                        <dd>{formatTokenAmount(snapshot.delayed)} USDC</dd>
                       </div>
                     </dl>
                     <p className="small">
@@ -264,7 +267,7 @@ function App() {
                       <input required value={recipient} readOnly />
                     </label>
                     <label>
-                      Amount (GLD)
+                      Amount (USDC)
                       <input
                         required
                         inputMode="decimal"
@@ -281,7 +284,7 @@ function App() {
                       </p>
                     )}
                     <button disabled={busy || !tier}>
-                      {tier === "delayed" ? "Queue GLD" : "Send GLD"}
+                      {tier === "delayed" ? "Queue USDC" : "Send USDC"}
                     </button>
                   </form>
                 )}
@@ -295,7 +298,7 @@ function App() {
                         <article key={item.nonce.toString()}>
                           <strong>
                             #{String(item.nonce)} ·{" "}
-                            {formatUnits(item.amount, 18)} GLD
+                            {formatTokenAmount(item.amount)} USDC
                           </strong>
                           <p className="address">{item.recipient}</p>
                           <p>
@@ -331,7 +334,7 @@ function App() {
                   </section>
                 )}
                 {state === "ordinary" && (
-                  <button onClick={() => setSettings(true)}>Send GLD</button>
+                  <button onClick={() => setSettings(true)}>Send USDC</button>
                 )}
                 {state === "undeployed" && (
                   <button disabled={busy} onClick={() => void run("create")}>
@@ -343,7 +346,7 @@ function App() {
               <>
                 <h2>Smart contracts</h2>
                 <p>
-                  <strong>Gold (GLD)</strong> · ERC-20 transfers
+                  <strong>Local test USDC</strong> · ERC-20 transfers
                 </p>
                 <p className="address">{wallet?.manifest.token}</p>
                 <p>
@@ -356,11 +359,11 @@ function App() {
                 <dl>
                   <div>
                     <dt>One passkey</dt>
-                    <dd>Up to 10 GLD in total instant spending today</dd>
+                    <dd>Up to 10 USDC in total instant spending today</dd>
                   </div>
                   <div>
                     <dt>Both passkeys</dt>
-                    <dd>Over 10 and up to 30 GLD in total today</dd>
+                    <dd>Over 10 and up to 30 USDC in total today</dd>
                   </div>
                   <div>
                     <dt>Above the daily limit</dt>
@@ -374,10 +377,10 @@ function App() {
                 <p className="small">
                   The onchain guard checks total instant spending for each
                   token. Any instant send that takes the daily total above 10
-                  GLD requires both passkeys, from any wallet.
+                  USDC requires both passkeys, from any wallet.
                 </p>
                 <label>
-                  Approved GLD recipient
+                  Approved USDC recipient
                   <input
                     value={recipient}
                     readOnly={state !== "ordinary" || !!record.recipient}
@@ -393,7 +396,7 @@ function App() {
                   <button disabled={busy} onClick={() => void run("enable")}>
                     {record.recipient
                       ? "Continue enabling tiered spending"
-                      : "Enable protected GLD transfers"}
+                      : "Enable protected USDC transfers"}
                   </button>
                 )}
                 {state === "enabled" && (
@@ -422,7 +425,7 @@ function App() {
           </p>
         )}
       </section>
-      <footer>Local chain 31337 · Test GLD only.</footer>
+      <footer>Local chain 31337 · Test USDC only.</footer>
     </main>
   );
 }

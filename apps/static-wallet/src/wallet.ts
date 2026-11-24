@@ -7,7 +7,6 @@ import {
   encodeFunctionData,
   erc20Abi,
   isAddress,
-  formatUnits,
   getContractAddress,
   http,
   hashTypedData,
@@ -30,7 +29,14 @@ import {
 } from "viem/account-abstraction";
 import artifacts from "./artifacts.json";
 import { providerFields, RpcRejection } from "./provider";
-import { X, Y, dailyUsage, transferTier, tokenAmount } from "./transfer";
+import {
+  X,
+  Y,
+  formatTokenAmount,
+  dailyUsage,
+  transferTier,
+  tokenAmount,
+} from "./transfer";
 import { encodeGuardContractSignatures } from "../../../packages/sdk/src/signers/guard-signatures";
 import { readQueue, delayedUsage, queueStatus, type Queued } from "./queue";
 import { signPasskey } from "./passkey";
@@ -191,7 +197,7 @@ export class Wallet {
     const m = this.manifest;
     if (!same(m.hashes.token, artifacts.token.runtimeHash))
       throw Error(
-        "This local chain does not match the reviewed GLD token profile.",
+        "This local chain does not match the reviewed USDC token profile.",
       );
     for (const name of [
       "entryPoint",
@@ -502,6 +508,7 @@ export class Wallet {
     });
     if (approval) {
       const domain = {
+        // This protocol domain is fixed in the deployed router.
         name: "GLD Instant Send",
         version: "1",
         chainId: m.chainId,
@@ -883,15 +890,15 @@ export class Wallet {
     reviewedTier?: "base" | "step-up" | "delayed",
   ) {
     if ((await this.inspect(r)) !== "enabled")
-      throw Error("Enable protected GLD transfers in Settings first.");
+      throw Error("Enable protected USDC transfers in Settings first.");
     if (
       !isAddress(recipient) ||
       !same(recipient, r.recipient ?? this.manifest.recipient)
     )
-      throw Error("Choose the GLD recipient approved in Settings.");
+      throw Error("Choose the USDC recipient approved in Settings.");
     const amount = tokenAmount(text);
     if ((await this.tokenBalance(r.safe)) < amount)
-      throw Error("Insufficient GLD balance.");
+      throw Error("Insufficient USDC balance.");
     const components = await this.components(r);
     const [spend, block] = await Promise.all([
       this.read("guard", components.guard.address, "spendState", [
@@ -915,7 +922,7 @@ export class Wallet {
     await this.submitOperation(
       r,
       sendData,
-      `${tier === "delayed" ? "Queue" : "Send"} ${formatUnits(amount, 18)} GLD`,
+      `${tier === "delayed" ? "Queue" : "Send"} ${formatTokenAmount(amount)} USDC`,
       components.router.address,
       {
         approval: {
@@ -973,7 +980,7 @@ export class Wallet {
     action: "execute" | "cancel",
   ) {
     if ((await this.inspect(r)) !== "enabled" || !r.secondary)
-      throw Error("Verify the protected GLD wallet first.");
+      throw Error("Verify the protected USDC wallet first.");
     const c = await this.components(r);
     const checkHead = async () => {
       const [block, pending] = await Promise.all([
@@ -1013,7 +1020,7 @@ export class Wallet {
           block.timestamp,
           head.nonce,
         ),
-        `Cancel withdrawal #${head.nonce} · ${formatUnits(head.amount, 18)} GLD`,
+        `Cancel withdrawal #${head.nonce} · ${formatTokenAmount(head.amount)} USDC`,
         c.router.address,
         {
           approval: {
