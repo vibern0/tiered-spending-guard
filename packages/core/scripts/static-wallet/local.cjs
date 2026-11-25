@@ -175,6 +175,10 @@ async function main() {
   }
   async function dispatch(method, params) {
     if (readMethods.has(method)) return rpc(method, params);
+    if (process.argv.includes("--e2e") && method === "evm_increaseTime")
+      return rpc(method, params);
+    if (process.argv.includes("--e2e") && method === "evm_mine")
+      return rpc(method, params);
     if (method === "eth_supportedEntryPoints") return [EP];
     const [op, ep] = params;
     if (method === "eth_getUserOperationReceipt")

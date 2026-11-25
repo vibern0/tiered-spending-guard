@@ -194,6 +194,8 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     await balance("89.9", "10.1");
   });
   await test.step("Execute the surviving withdrawal after its 120-second cooldown", async () => {
+    await chain.request({ method: "evm_increaseTime", params: [121] });
+    await chain.request({ method: "evm_mine", params: [] });
     const execute = entry(1).getByRole("button", {
       name: "Execute withdrawal",
     });
