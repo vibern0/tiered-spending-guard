@@ -1,5 +1,6 @@
+"use client";
+
 import React, { useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
 import {
   KEY,
   parseRecord,
@@ -7,23 +8,27 @@ import {
   type WalletRecord,
   type WalletState,
   type Manifest,
-} from "./wallet";
-import { formatTokenAmount, transferTier, tokenAmount } from "./transfer";
-import { queueStatus, type Queued } from "./queue";
-import { useSpending } from "./useSpending";
-import "./style.css";
-function App() {
+} from "../lib/wallet";
+import { formatTokenAmount, transferTier, tokenAmount } from "../lib/transfer";
+import { queueStatus, type Queued } from "../lib/queue";
+import { useSpending } from "../hooks/useSpending";
+import { recipientError } from "../lib/model";
+export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local" | "sepolia" }) {
   const [balance, setBalance] = useState<string>();
   const [wallet, setWallet] = useState<Wallet>();
   const [record, setRecord] = useState<WalletRecord | null>(null);
   const [state, setState] = useState<WalletState>();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("Connecting to local research chain…");
+  const [message, setMessage] = useState(selectedNetwork === "local" ? "Connecting to local research chain…" : "Connecting to Sepolia testnet…");
   const [error, setError] = useState("");
   const [recipient, setRecipient] = useState("");
+  const recipientProblem = record && state === "ordinary"
+    ? recipientError(recipient, record.safe)
+    : "";
   const [amount, setAmount] = useState("1");
   const [confirmation, setConfirmation] = useState("");
-  const [settings, setSettings] = useState(() => location.hash === "#settings");
+  const [settings, setSettings] = useState(false);
+  useEffect(() => setSettings(location.hash === "#settings"), []);
   const { snapshot, problem } = useSpending(
     wallet,
     record,
@@ -41,15 +46,22 @@ function App() {
     let active = true;
     void (async () => {
       try {
-        const response = await fetch(import.meta.env.BASE_URL + "local.json", {
+        const configUrl = selectedNetwork === "local" ? "/local.json" : "/api/sepolia/config";
+        const response = await fetch(configUrl, {
           cache: "no-store",
         });
-        if (!response.ok)
-          throw Error(
-            "Start the disposable local chain to connect this wallet.",
-          );
+        if (!response.ok) {
+          if (selectedNetwork === "local")
+            throw Error("Start the disposable local chain to connect this wallet.");
+          const detail = await response.json().catch(() => null);
+          throw Error(typeof detail?.error === "string" ? detail.error : "Could not load Sepolia settings.");
+        }
         const manifest = (await response.json()) as Manifest;
-        const networkKey = KEY + ":" + manifest.rpcUrl;
+        if (manifest.chainId === 11155111) {
+          manifest.rpcUrl = new URL("/api/sepolia/rpc", location.origin).toString();
+          manifest.bundlerUrl = manifest.rpcUrl;
+        }
+        const networkKey = KEY + ":" + (manifest.chainId === 31337 ? manifest.rpcUrl : manifest.chainId);
         const w = new Wallet(
           manifest,
           (r) => {
@@ -66,7 +78,7 @@ function App() {
           );
         await navigator.locks.request(networkKey, async () => {
           const scoped = localStorage.getItem(networkKey);
-          const raw = scoped ?? localStorage.getItem(KEY);
+          const raw = scoped ?? (manifest.chainId === 31337 ? localStorage.getItem(KEY) : null);
           const stored = parseRecord(raw);
           if (raw && !stored) {
             setWallet(undefined);
@@ -84,7 +96,7 @@ function App() {
           }
           setWallet(w);
           setRecord(stored);
-          setRecipient(stored?.recipient ?? manifest.recipient);
+          setRecipient(stored?.recipient ?? manifest.recipient ?? "");
           setState(stored ? await w.inspect(stored) : undefined);
           if (stored)
             setBalance(formatTokenAmount(await w.tokenBalance(stored.safe)));
@@ -100,13 +112,13 @@ function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedNetwork]);
   async function run(
     action: "create" | "enable" | "refresh" | "send" | "cancel" | "execute",
     selected?: Queued,
   ) {
     if (!wallet) return;
-    const networkKey = KEY + ":" + wallet.manifest.rpcUrl;
+    const networkKey = KEY + ":" + (wallet.manifest.chainId === 31337 ? wallet.manifest.rpcUrl : wallet.manifest.chainId);
     setBusy(true);
     setConfirmation("");
     setError("");
@@ -169,7 +181,23 @@ function App() {
       <header>
         <span className="mark">◈</span>
         <strong>One vault</strong>
-        <span className="badge">LOCAL RESEARCH</span>
+        <label className="network-picker">
+          Network
+          <select
+            aria-label="Network"
+            value={selectedNetwork}
+            onChange={(event) => {
+              const url = new URL(location.href);
+              if (event.target.value === "sepolia") url.searchParams.set("network", "sepolia");
+              else url.searchParams.delete("network");
+              location.assign(url);
+            }}
+          >
+            <option value="local">Local testnet</option>
+            <option value="sepolia">Sepolia testnet</option>
+          </select>
+        </label>
+        <span className="badge">{selectedNetwork === "local" ? "LOCAL TESTNET" : "SEPOLIA TESTNET"}</span>
       </header>
       <section className="card">
         <div className="top">
@@ -346,7 +374,7 @@ function App() {
               <>
                 <h2>Smart contracts</h2>
                 <p>
-                  <strong>Local test USDC</strong> · ERC-20 transfers
+                  <strong>{selectedNetwork === "local" ? "Local test USDC" : "Sepolia USDC"}</strong> · ERC-20 transfers
                 </p>
                 <p className="address">{wallet?.manifest.token}</p>
                 <p>
@@ -382,18 +410,36 @@ function App() {
                 <label>
                   Approved USDC recipient
                   <input
+                    required
+                    placeholder="0x…"
+                    aria-describedby="recipient-help recipient-feedback"
+                    aria-invalid={!!recipient && !!recipientProblem}
                     value={recipient}
-                    readOnly={state !== "ordinary" || !!record.recipient}
-                    onChange={(e) => setRecipient(e.target.value)}
+                    readOnly={busy || state !== "ordinary" || !!record.recipient}
+                    onChange={(e) => setRecipient(e.target.value.trim())}
                   />
                 </label>
+                <p className="small" id="recipient-help">
+                  {state === "ordinary" && !record.recipient
+                    ? "Use a different wallet you control on this network. Setup locks in this address as the only recipient for protected USDC transfers."
+                    : "This is the only address approved for protected USDC transfers."}
+                </p>
+                <div id="recipient-feedback" aria-live="polite">
+                  {recipientProblem && <p className="small">{recipientProblem}</p>}
+                </div>
                 <p className="small">
                   A distinct secondary passkey is required. It is not another
                   Safe owner. Separate credentials may still share a device or
                   sync account. Losing either factor can block future access.
                 </p>
                 {state === "ordinary" && (
-                  <button disabled={busy} onClick={() => void run("enable")}>
+                  <p className="small">
+                    Setup is sponsored. Approve each step with your passkey.
+                    Keep this Safe empty until protection is verified.
+                  </p>
+                )}
+                {state === "ordinary" && (
+                  <button disabled={busy || !!recipientProblem} onClick={() => void run("enable")}>
                     {record.recipient
                       ? "Continue enabling tiered spending"
                       : "Enable protected USDC transfers"}
@@ -425,8 +471,7 @@ function App() {
           </p>
         )}
       </section>
-      <footer>Local chain 31337 · Test USDC only.</footer>
+      <footer>{selectedNetwork === "local" ? "Local chain 31337" : "Ethereum Sepolia · chain 11155111"} · Test USDC only.</footer>
     </main>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);

@@ -19,6 +19,27 @@ function contractSlot(owner: Address, payload: Hex): Hex {
     payload,
   ]);
 }
+const proofTypes = [
+  { type: "bytes" },
+  { type: "string" },
+  { type: "uint256" },
+  { type: "uint256" },
+] as const;
+
+export function estimatePasskeySlot(owner: Address, maxProofBytes: number) {
+  // Exercise Safe's contract-signature path with a dummy WebAuthn assertion.
+  // Nonzero bytes reserve calldata gas for variable-length client data.
+  const scalar = BigInt("0x" + "55".repeat(32));
+  // 97 bytes of Safe framing, six ABI words and two padded authenticator words.
+  const fieldBytes = Math.floor((maxProofBytes - 97 - 8 * 32) / 32) * 32;
+  return contractSlot(owner, encodeAbiParameters(proofTypes, [
+    `0x${"ff".repeat(32)}05ffffffff`,
+    '"origin":"https://example.invalid"'.padEnd(fieldBytes, " "),
+    scalar,
+    scalar,
+  ]));
+}
+
 export async function signPasskey(c: Credential, hash: Hex) {
   const signed = await toWebAuthnAccount({
     credential: c,
@@ -50,12 +71,7 @@ export async function signPasskey(c: Credential, hash: Hex) {
   return contractSlot(
     c.signer,
     encodeAbiParameters(
-      [
-        { type: "bytes" },
-        { type: "string" },
-        { type: "uint256" },
-        { type: "uint256" },
-      ],
+      proofTypes,
       [
         auth,
         fields,

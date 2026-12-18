@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { dayStart } from "./transfer";
-import type { Wallet, WalletRecord } from "./wallet";
+import { dayStart } from "../lib/transfer";
+import type { Wallet, WalletRecord } from "../lib/wallet";
 
 type Snapshot = Awaited<ReturnType<Wallet["spending"]>> & { now: bigint };
 export function useSpending(

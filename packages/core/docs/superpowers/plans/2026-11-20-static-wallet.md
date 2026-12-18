@@ -24,6 +24,10 @@ Wrong chain. Rejected passkey. Ambiguous submission after refresh. Reverted inst
 
 ### Task 2 — Enable tiered spending
 
+- [x] 2026-12-18. User approved the [proxy design](../specs/2026-12-17-static-wallet-sponsored-activation.md) for both testnets, superseding the original local-only Solidity restriction for this path. Release the factory and implementations, pin runtime hashes, sponsor the proxy batch, preparation and installation, and verify local receipts and Sepolia estimates.
+- [x] Verify sponsored activation on a fresh Sepolia Safe with Vivaldi and final paymaster-backed receipts.
+- [ ] User acceptance with device passkeys and manual protected transfer tests on Sepolia.
+
 - [x] Add Settings. Show exact research policy and status. Enroll secondary passkey. Prepare per-Safe contracts, configure policy and install both guard slots with existing installer. Verify installed policy and topology before showing enabled.
 
 ### Task 3 — Rehearse

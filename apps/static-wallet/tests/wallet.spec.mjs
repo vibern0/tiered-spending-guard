@@ -117,27 +117,85 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
       ),
     );
 
-  await test.step("Create and fund an ordinary passkey Safe", async () => {
+  await test.step("Create an empty passkey Safe", async () => {
     await page.goto("/");
     await button("Create wallet").click();
     await expect(
       page.getByText(/Wallet ready · tiered spending is off/),
     ).toBeVisible();
-    await expect(page.getByText("100 USDC", { exact: true })).toBeVisible();
     safe = getAddress(await page.locator("p.address").innerText());
     expect(await chain.getCode({ address: safe })).toMatch(/^0x[0-9a-f]+$/i);
     expect(await guardSlots()).toEqual([zeroAddress, zeroAddress]);
     expect(keys.enrolled).toHaveLength(1);
-    await balance("100", "0");
+    await balance("0", "0");
   });
   await test.step("Enroll the secondary and enable the same guard in both Safe slots", async () => {
     await button("Settings").click();
     await page.getByLabel("Approved USDC recipient").fill(recipient);
+    // Interrupt setup after the proxy batch. Neither guard can be active yet.
+    let estimates = 0;
+    let staleProxyRead = false;
+    let missingBlock = false;
+    const interrupt = async (route) => {
+      const body = route.request().postDataJSON();
+      if (!missingBlock && estimates === 1 && body?.method === "eth_getLogs" && body.params[0].blockHash) {
+        missingBlock = true;
+        return route.fulfill({ json: {
+          jsonrpc: "2.0", id: body.id,
+          error: { code: -32000, message: "block not found: hash" },
+        } });
+      }
+      if (!staleProxyRead && estimates === 1 && body?.method === "eth_getCode") {
+        const response = await route.fetch();
+        const json = await response.json();
+        if (json.result?.startsWith("0x363d3d373d3d3d363d73")) {
+          // Simulate a lagging RPC replica immediately after the receipt.
+          staleProxyRead = true;
+          return route.fulfill({ json: { ...json, result: "0x" } });
+        }
+        return route.fulfill({ response });
+      }
+      if (body?.method === "eth_estimateUserOperationGas" && ++estimates === 2) {
+        return route.fulfill({ json: {
+          jsonrpc: "2.0", id: body.id,
+          error: { code: -32500, message: "Interrupted setup estimate" },
+        } });
+      }
+      return route.continue();
+    };
+    await page.route(config.rpcUrl + "/", interrupt);
     await button("Enable protected USDC transfers").click();
+    await expect(page.getByText(/Protection is still off.*Interrupted setup estimate/)).toBeVisible();
+    expect(missingBlock).toBe(true);
+    expect(staleProxyRead).toBe(true);
+    await page.unroute(config.rpcUrl + "/", interrupt);
+    expect(await guardSlots()).toEqual([zeroAddress, zeroAddress]);
+    await page.reload();
+    await button("Settings").click();
+    await expect(button("Download unsigned deployments")).toHaveCount(0);
+    await button("Continue enabling tiered spending").click();
     await expect(page.getByText(/Enabled · verified onchain/)).toBeVisible();
     const [transactionGuard, moduleGuard] = await guardSlots();
     expect(transactionGuard).not.toBe(zeroAddress);
     expect(moduleGuard).toBe(transactionGuard);
+    const creations = await chain.getContractEvents({
+      address: config.moduleFactory,
+      abi: parseAbi(["event ModuleProxyCreation(address indexed proxy, address indexed masterCopy)"]),
+      eventName: "ModuleProxyCreation",
+      fromBlock: 0n,
+    });
+    expect(creations).toHaveLength(3);
+    expect(new Set(creations.map(log => log.transactionHash)).size).toBe(1);
+    for (const [index, name] of ["router", "delay", "guard"].entries()) {
+      const { proxy, masterCopy } = creations[index].args;
+      expect(masterCopy).toBe(getAddress(config[name + "Implementation"]));
+      expect(await chain.getCode({ address: proxy })).toBe(
+        "0x363d3d373d3d3d363d73" + masterCopy.slice(2).toLowerCase() + "5af43d82803e903d91602b57fd5bf3",
+      );
+      if (name === "guard") expect(proxy).toBe(transactionGuard);
+    }
+    await balance("100", "0");
+    expect(await chain.getBalance({ address: safe })).toBe(0n);
     expect(keys.enrolled).toHaveLength(2);
     expect(keys.enrolled[0]).not.toBe(keys.enrolled[1]);
     await button("← Wallet").click();
@@ -230,13 +288,13 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
       fromBlock: 0n,
       toBlock: "latest",
     });
-    // Creation, preparation, activation, two sends, two queues, cancellation, execution.
-    expect(operations).toHaveLength(9);
+    // Creation, proxy batch, preparation, activation, two sends, two queues, cancellation, execution.
+    expect(operations).toHaveLength(10);
     const queuedAt = (
-      await chain.getBlock({ blockNumber: operations[6].blockNumber })
+      await chain.getBlock({ blockNumber: operations.at(-3).blockNumber })
     ).timestamp;
     const executedAt = (
-      await chain.getBlock({ blockNumber: operations[8].blockNumber })
+      await chain.getBlock({ blockNumber: operations.at(-1).blockNumber })
     ).timestamp;
     expect(executedAt - queuedAt).toBeGreaterThanOrEqual(120n);
     expect(executedAt - queuedAt).toBeLessThanOrEqual(720n);
@@ -262,7 +320,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   });
 });
 
-test("an old GLD manifest cannot open a USDC wallet", async ({ page }) => {
+test("a token runtime mismatch cannot open the USDC wallet", async ({ page }) => {
   await page.route("**/local.json", async (route) => {
     const response = await route.fetch();
     const manifest = await response.json();
@@ -273,9 +331,22 @@ test("an old GLD manifest cannot open a USDC wallet", async ({ page }) => {
   });
   await page.goto("/");
   await expect(
-    page.getByText(/does not match the reviewed USDC token profile/),
+    page.getByText(/Local token runtime does not match the manifest/),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Create wallet" }),
   ).toBeDisabled();
 });
+
+for (const name of ["moduleFactory", "routerImplementation", "guardImplementation", "delayImplementation"]) {
+  test(`rejects a mismatched ${name} before enrollment`, async ({ page }) => {
+    await page.route("**/local.json", async (route) => {
+      const manifest = await (await route.fetch()).json();
+      manifest[name] = manifest.singleton;
+      await route.fulfill({ json: manifest });
+    });
+    await page.goto("/");
+    await expect(page.getByText(`Local ${name} runtime does not match the manifest.`)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create wallet" })).toBeDisabled();
+  });
+}

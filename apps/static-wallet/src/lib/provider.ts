@@ -2,8 +2,9 @@ import { isAddress, type Address } from "viem";
 /** Provider output can supply prices/limits only, never the transaction being approved. */
 export function providerFields(
   input: unknown,
-  kind: "gas" | "sponsor",
+  kind: "gas" | "stub" | "sponsor",
   paymaster: Address,
+  maxCallGas = 12_000_000n,
 ): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw Error("Malformed provider response.");
@@ -49,7 +50,7 @@ export function providerFields(
       if (typeof value !== "string" || !/^0x[\da-f]+$/i.test(value))
         throw Error("Invalid gas estimate.");
       const number = BigInt(value);
-      if (number < 0n || number > 12_000_000n)
+      if (number < 0n || number > (key === "callGasLimit" ? maxCallGas : 12_000_000n))
         throw Error("Gas estimate outside local budget.");
       out[key] = number;
     }
@@ -61,16 +62,14 @@ export function providerFields(
     )
   )
     throw Error("Incomplete gas estimate.");
-  if (
-    kind === "sponsor" &&
-    ![
-      "paymaster",
-      "paymasterData",
-      "paymasterVerificationGasLimit",
-      "paymasterPostOpGasLimit",
-    ].every((k) => k in out)
-  )
-    throw Error("Incomplete sponsorship response.");
+  if (kind !== "gas") {
+    // ERC-7677 requires post-op gas in the v0.7 stub. The final response
+    // can omit gas limits already supplied for the same operation.
+    const required = ["paymaster", "paymasterData"];
+    if (kind === "stub") required.push("paymasterPostOpGasLimit");
+    for (const field of required)
+      if (!(field in out)) throw Error(`Missing ${field} in ${kind} response.`);
+  }
   return out;
 }
 
@@ -81,4 +80,17 @@ export class RpcRejection extends Error {
   ) {
     super(message);
   }
+}
+
+// Safe4337Module catches a failed signer call and reports signature failure.
+// On Sepolia the placeholder estimated ~299k, while a real assertion needed
+// up to 500k in replay. Reserve headroom before the paymaster binds the gas.
+export function verificationGasForPasskey(
+  estimate: bigint,
+  chainId: number,
+  deployedSafe: boolean,
+): bigint {
+  return chainId === 11155111 && deployedSafe && estimate < 650_000n
+    ? 650_000n
+    : estimate;
 }

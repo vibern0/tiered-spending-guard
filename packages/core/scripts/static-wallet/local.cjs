@@ -1,6 +1,7 @@
 // Disposable chain and ERC-4337 RPC for the static wallet's local rehearsal.
 const hre = require("hardhat");
 const { createServer } = require("node:http");
+const { spawn } = require("node:child_process");
 const { mkdir, writeFile, rename } = require("node:fs/promises");
 const path = require("node:path");
 const {
@@ -38,7 +39,6 @@ const artifacts = {
   standardModule: aa("Safe4337Module.sol/Safe4337Module"),
   multiSend: safe("libraries/MultiSend.sol/MultiSend"),
   multiSendCallOnly: safe("libraries/MultiSendCallOnly.sol/MultiSendCallOnly"),
-  createCall: safe("libraries/CreateCall.sol/CreateCall"),
   signerFactory: passkey(
     "SafeWebAuthnSignerFactory.sol/SafeWebAuthnSignerFactory",
   ),
@@ -114,6 +114,12 @@ async function main() {
   manifest.hashes.token = keccak256(
     await client.getCode({ address: manifest.token }),
   );
+  for (const { name, artifact, args, hash } of require("./implementations.cjs").implementations(manifest)) {
+    manifest[name] = await deploy(artifact, args);
+    if (keccak256(await client.getCode({ address: manifest[name] })) !== hash)
+      throw Error("Local release runtime mismatch for " + name);
+    manifest.hashes[name] = hash;
+  }
   async function fundDemoSafe(address, amount) {
     const tx = await wallet.writeContract({
       address: manifest.token,
@@ -139,6 +145,7 @@ async function main() {
     paymasterPostOpGasLimit: "0x0",
   };
   const receipts = new Map();
+  const awaitingProtection = new Set();
   const readMethods = new Set([
     "eth_chainId",
     "eth_getCode",
@@ -185,7 +192,12 @@ async function main() {
       return receipts.get(op) ?? null;
     if (ep?.toLowerCase() !== EP.toLowerCase())
       throw Error("Unsupported EntryPoint");
-    if (method === "eth_estimateUserOperationGas") return { ...gas, ...pmGas };
+    if (method === "eth_estimateUserOperationGas") {
+      // Creation must budget for a Safe contract signature beyond its validity header.
+      if (op.factory && (!op.signature || op.signature.length <= 2 + 2 * (12 + 97)))
+        throw Error("Wallet creation estimate omitted the passkey proof");
+      return { ...gas, ...pmGas };
+    }
     if (
       method === "pm_getPaymasterData" ||
       method === "pm_getPaymasterStubData"
@@ -198,7 +210,14 @@ async function main() {
       );
       const stub = concatHex([validity, "0x" + "00".repeat(65)]);
       if (method === "pm_getPaymasterStubData")
-        return { ...result, paymasterData: stub };
+        // Match Pimlico: the bundler supplies verification gas during estimation.
+        return {
+          paymaster: result.paymaster,
+          paymasterPostOpGasLimit: result.paymasterPostOpGasLimit,
+          paymasterData: stub,
+        };
+      if (BigInt(op.paymasterVerificationGasLimit) !== BigInt(pmGas.paymasterVerificationGasLimit))
+        throw Error("Missing or incorrect estimated paymaster verification gas");
       const digest = await client.readContract({
         address: manifest.paymaster,
         abi: payerArtifact.abi,
@@ -206,7 +225,7 @@ async function main() {
         args: [packed({ ...op, ...result, paymasterData: stub }), 0, 0],
       });
       return {
-        ...result,
+        paymaster: result.paymaster,
         paymasterData: concatHex([
           validity,
           await sponsor.signMessage({ message: { raw: digest } }),
@@ -278,13 +297,20 @@ async function main() {
         logs: receipt.logs,
         receipt,
       });
-      // Give newly created demo Safes a test balance once. The named Safe is already seeded.
-      if (
-        success &&
-        op.factory?.toLowerCase() === manifest.proxyFactory.toLowerCase() &&
-        sender.toLowerCase() !== fundedSafe.toLowerCase()
-      )
-        await fundDemoSafe(sender, 100n);
+      // Exercise activation on an empty Safe, as on Sepolia. Faucet only after installation.
+      if (success && op.factory?.toLowerCase() === manifest.proxyFactory.toLowerCase() &&
+          sender.toLowerCase() !== fundedSafe.toLowerCase())
+        awaitingProtection.add(sender);
+      if (success && awaitingProtection.has(sender)) {
+        const [guard, moduleGuard] = await Promise.all([
+          "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8",
+          "0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947",
+        ].map(slot => client.getStorageAt({ address: sender, slot })));
+        if (guard && BigInt(guard) !== 0n && guard === moduleGuard) {
+          awaitingProtection.delete(sender);
+          await fundDemoSafe(sender, 100n);
+        }
+      }
       return hash;
     }
     throw Error("Missing EntryPoint receipt");
@@ -342,8 +368,7 @@ async function main() {
     server.once("error", reject).listen(port, "127.0.0.1", resolve),
   );
   const root = path.resolve(__dirname, "../../../../apps/static-wallet");
-  const directory =
-    process.env.STATIC_WALLET_PUBLIC_DIR || path.join(root, "public");
+  const directory = path.join(root, "public");
   await mkdir(directory, { recursive: true });
   const file = path.join(directory, "local.json");
   await writeFile(file + ".tmp", JSON.stringify(manifest, null, 2) + "\n");
@@ -352,22 +377,25 @@ async function main() {
     "Disposable local chain, bundler and paymaster ready at " + rpcUrl,
   );
   if (process.argv.includes("--wallet")) {
-    const vite = await import(
-      require("node:module")
-        .createRequire(path.join(root, "package.json"))
-        .resolve("vite")
+    const requireFromWallet = require("node:module").createRequire(
+      path.join(root, "package.json"),
     );
-    const frontend = await vite.createServer({
-      root,
-      publicDir: directory,
-      server: {
-        host: "localhost",
-        port: Number(process.env.STATIC_WALLET_UI_PORT || 5180),
-        strictPort: true,
-      },
+    const nextBin = requireFromWallet.resolve("next/dist/bin/next");
+    const frontend = spawn(process.execPath, [
+      nextBin,
+      "dev",
+      "--hostname",
+      "localhost",
+      "--port",
+      String(process.env.STATIC_WALLET_UI_PORT || 5180),
+    ], {
+      cwd: root,
+      env: process.env,
+      stdio: "inherit",
     });
-    await frontend.listen();
-    frontend.printUrls();
+    frontend.on("exit", (code, signal) => {
+      process.exit(signal ? 1 : (code ?? 1));
+    });
   }
 }
 main().catch((err) => {

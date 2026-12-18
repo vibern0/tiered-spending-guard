@@ -25,7 +25,12 @@ import { classifyAction } from "@tiered-spending-guard/sdk/policy/classify";
 | `src/resources.ts` | Internal Node reader that rejects missing, unlisted, or byte-mismatched generated resources. It never imports core runtime code. |
 | `generated/` | Ignored build output: three compiled prerequisite artifacts, five public PWA JSON profiles/records, the reviewed Zodiac JSON, and a deterministic manifest. Core owns the authoritative inputs. |
 
-Browser-compatible entry points include `config/policy`, `policy/classify`, `queue/delay`, `signers/*`, and the pure transport helpers. Import only a compatible subpath. Never import `pwa`, `live/*`, resource readers, durable monitoring, or reviewed-artifact loading into the browser. Browser writes continue through the backend.
+Browser-compatible entry points include `config/policy`, `policy/classify`, `queue/delay`, `signers/*`, and the pure transport helpers. Import only a compatible subpath. Never import `pwa`, `live/*`, resource readers, durable monitoring, or reviewed-artifact loading into the browser. Ordinary app writes continue through the backend; the separately authorized static-wallet testnet flow uses its allowlisted Next.js routes.
+
+`apps/static-wallet` uses the SDK call-only batch and signature encoders on both networks. Import `zodiacModuleProxy` from `@tiered-spending-guard/sdk/topology/safe4337-route-install` with the pinned Zodiac factory, implementation, initializer and nonce. It returns the expected CREATE2 address and runtime hash. Derive the nonce from the chain ID, Safe, wallet version and wallet salt using the wallet ABI encoding. An identical proxy runtime can serve different Safes.
+
+For the [static wallet v2 release](../core/docs/evidence/2026-11-27-static-wallet-sepolia-contract-status.md#december-18-proxy-release), supply `proxies` to `verifySafe4337RouteTopology` with the selected token, paymaster and independent implementation addresses and hashes. Verify the policy separately. Run the checks before and after the atomic `buildSafe4337RouteInstall` call. Legacy direct deployments omit `proxies`. This model test leaves the ordinary-Safe evidence and production review gates open.
+
 
 ## Build order and tests
 

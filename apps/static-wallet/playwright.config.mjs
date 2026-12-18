@@ -23,10 +23,6 @@ export default defineConfig({
       HARDHAT_NETWORK: "hardhat",
       STATIC_WALLET_UI_PORT: String(uiPort),
       STATIC_WALLET_RPC_PORT: String(rpcPort),
-      STATIC_WALLET_PUBLIC_DIR: resolve(
-        import.meta.dirname,
-        "node_modules/.cache/wallet-e2e/public",
-      ),
     },
     url: baseURL + "/local.json",
     reuseExistingServer: false,

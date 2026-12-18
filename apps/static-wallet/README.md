@@ -10,7 +10,7 @@ The updated ERC-4337 guard enforces both thresholds against the same onchain ins
 
 The withdrawal queue survives a page refresh. Cancel the oldest item with one approval from each passkey. Both approve its queue number, token, amount and recipient in one sponsored operation. A changed head requires a fresh review. Choose **Execute withdrawal** after 120 seconds and confirm the sponsored submission with the primary passkey. The execution window lasts 600 seconds. Clear an expired head with **Cancel withdrawal** to reach the next item.
 
-Ethereum Sepolia uses Circle’s six-decimal USDC at `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`. The static router currently runs on the disposable local chain. Its proposed public deployment and acceptance criteria are in the [Sepolia rollout design](../../packages/core/docs/superpowers/specs/2026-11-24-static-wallet-sepolia-rollout-design.md).
+The wallet supports both the disposable local chain and Ethereum Sepolia. Sepolia uses Circle test USDC at `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`; saved wallets and pending operations are isolated by network. The Sepolia route is an explicitly authorized testnet experiment using a fresh, empty Safe and faucet assets only. Playwright remains local-only. It does not make the route production-ready or close the separate ordinary-Safe evidence gate. See the [Sepolia contract status and pinned runtime hashes](../../packages/core/docs/evidence/2026-11-27-static-wallet-sepolia-contract-status.md) and [rollout design](../../packages/core/docs/superpowers/specs/2026-11-24-static-wallet-sepolia-rollout-design.md).
 
 From the repository root, use Node 24 and the workspace lockfile.
 
@@ -21,15 +21,54 @@ STATIC_WALLET_RPC_PORT=8555 STATIC_WALLET_UI_PORT=5189 npm run wallet:dev
 
 Open **http://localhost:5189** in a browser with passkeys. Keep the command running while using the wallet. Refreshing the page keeps the wallet address and checks its installation onchain. Stopping the command discards the local chain. A fresh browser profile gives a clean onboarding rehearsal.
 
-The frontend ships as static files. The command starts Vite plus a disposable Hardhat fixture that supplies the RPC, bundler and paymaster for development. The fixture funds its own paymaster with test ETH and submits operations to EntryPoint 0.7. It uses fixed local gas estimates. Hosted bundler admission, public sponsorship, repair and independent alerts remain open research gates.
+The wallet uses Next.js so its Sepolia API routes can read provider credentials from the server environment. `npm run wallet:dev` starts the Next.js app and a disposable Hardhat fixture that supplies the local RPC, bundler and paymaster. The fixture funds its own paymaster with test ETH and submits operations to EntryPoint 0.7. It uses fixed local gas estimates. Hosted bundler admission, public sponsorship, repair and independent alerts remain open research gates.
 
-Each fresh fixture credits 1,000 USDC to `0x614f2F5011b9C329770576be59Ae294a6e7D9fdC`. Other newly created demo Safes receive 100 USDC. The fixture exposes the mock token address and code hash in its local manifest.
+Each fresh fixture credits 1,000 USDC to `0x614f2F5011b9C329770576be59Ae294a6e7D9fdC`. New demo Safes start empty and receive 100 USDC after the fixture sees the same nonzero guard in both slots. The fixture exposes the mock token address and code hash in its local manifest.
 
-With the local fixture running, build the static files in another terminal.
+To prepare a production Next.js build:
 
 ```sh
-npm --prefix apps/static-wallet run build
+npm run wallet:build
 ```
+
+## Manual Sepolia test
+
+Use a fresh browser profile and a newly created, disposable Safe. Never use the existing ordinary Safe, a wallet holding real assets, or a mainnet wallet record. Use only faucet Sepolia ETH and Circle Sepolia USDC. The wallet submits Safe/UserOperation actions from your passkey; the Next.js server only forwards public reads and the allowlisted EntryPoint 0.7 bundler/paymaster methods.
+
+The wallet requires a Pimlico Sepolia endpoint that supports EntryPoint `0x0000000071727De22E5E9d8BAf0edAc6f37da032`, the `pm_getPaymasterStubData` and `pm_getPaymasterData` methods, and ERC-7677-style sponsorship. Create a sponsorship policy in the Pimlico dashboard and set its ID as `STATIC_WALLET_SEPOLIA_SPONSORSHIP_POLICY_ID`. The server sends that ID in the ERC-7677 context for both paymaster requests and pins it before forwarding. Configure an Ethereum Sepolia read RPC and the Pimlico bundler URL with its API key. Keep provider URLs and API keys in server environment settings or a private environment file outside this repository; never commit them. For a deployed wallet, set these values in the hosting provider's server environment.
+
+The sponsorship policy controls provider-side eligibility and limits. It does not replace the paymaster contract address: the Safe's restricted router pins that onchain address, and the wallet checks the returned paymaster against it before signing.
+
+For local development, store these values in a private environment file outside the repository, then load it and start the wallet. This is the same Next.js server that serves the UI; there is no separate Sepolia gateway process.
+
+```sh
+set -a
+source "$HOME/.config/tiered-spending-guard/static-wallet-sepolia.env"
+set +a
+npm run wallet:dev
+```
+
+Only three server settings are required.
+
+- `STATIC_WALLET_SEPOLIA_RPC_URL` supplies Ethereum Sepolia reads.
+- `STATIC_WALLET_SEPOLIA_BUNDLER_URL` supplies Pimlico bundler and paymaster requests.
+- `STATIC_WALLET_SEPOLIA_SPONSORSHIP_POLICY_ID` selects the Pimlico policy.
+
+The server defaults to the [verified Sepolia paymaster](../../packages/core/docs/evidence/2026-11-27-static-wallet-sepolia-contract-status.md#pimlico-paymaster). The shared router fixes this identity. A different paymaster requires a new reviewed release. Changing server settings alone will fail preflight. The optional `STATIC_WALLET_SEPOLIA_RECIPIENT` prefills Settings.
+
+Open [Sepolia testnet](http://localhost:5180/?network=sepolia) and create a fresh wallet. Enter a test address you control in **Settings → Approved USDC recipient** before enabling protection. Verify the installation before requesting faucet USDC. Start with tiny transfers and check balances, limits, queue timing, cancellation, expiry and receipts in a Sepolia explorer.
+
+The Sepolia API routes fail closed unless the sponsorship policy ID, paymaster address and runtime hash are supplied. They inject the configured policy ID into both allowlisted paymaster requests. If the provider does not support both paymaster methods or does not return the configured paymaster identity, the wallet will refuse the operation. Sepolia writes are manual only; automated Playwright tests remain on local chain 31337.
+
+### Sponsored protection setup
+
+Both networks use the [v2 proxy release](../../packages/core/docs/evidence/2026-11-27-static-wallet-sepolia-contract-status.md#december-18-proxy-release). The local fixture deploys the same artifacts with local addresses. Restart a pre-release disposable chain with `npm run wallet:dev` when you are ready to discard its state. V1 browser records remain untouched in their original namespace. Create a fresh empty v2 wallet. There is no automatic migration.
+
+1. Enter a recipient in Settings and enroll a distinct secondary passkey.
+2. Approve the sponsored proxy batch, policy preparation and installation. Each step requests two primary approvals, one for the Safe transaction and one for the final sponsored operation. No ETH deposit or manual deployment is required.
+3. Wait for **Enabled · verified onchain** before requesting test USDC. If setup is interrupted, reopen the same wallet and continue. The wallet verifies deployed code and policy before activating both guards.
+
+The three proxies have fixed implementation targets. The wallet checks their exact addresses, implementation hashes, router configuration and Safe bindings. Vivaldi completed sponsored Sepolia activation on an empty test Safe. Eligibility still depends on the configured Pimlico policy. If an earlier setup failed with AA24, reload the wallet in the same profile and choose **Settings → Continue enabling tiered spending**. Keep the existing credentials and recipient.
 
 ## End-to-end wallet test
 
@@ -40,11 +79,17 @@ pnpm --filter @tiered-spending-guard/static-wallet exec playwright install chrom
 npm run wallet:test
 ```
 
-Playwright starts a fresh local Hardhat chain, bundler, paymaster and wallet UI for each run. It uses dedicated loopback ports (18547 for RPC and 15180 for the UI) and an isolated browser context with two virtual WebAuthn credentials. The runner shuts down its servers on exit. Allow about two minutes for the real withdrawal cooldown.
+Playwright starts a fresh local Hardhat chain, bundler, paymaster and wallet UI for each run. It uses dedicated loopback ports (18547 for RPC and 15180 for the UI) and an isolated browser context with two virtual WebAuthn credentials. The runner shuts down its servers on exit. The test advances the disposable chain clock through the withdrawal cooldown.
 
 The scenario creates a Safe, enables protection in Settings, sends 1 USDC and then 9.1 USDC, and queues two identical 20 USDC withdrawals. It reloads the page, cancels only the first entry, then executes the second after 120 seconds. It checks passkey requests and assertions by credential, both guard slots, the daily meters, token balances, block timestamps and paymaster charges.
 
-Wallet teams can use this flow to evaluate opt-in installation on a fresh Safe 1.5. The experimental guard profile is restricted to local test assets. See the [implementation plan](../../packages/core/docs/superpowers/plans/2026-11-20-static-wallet.md).
+The Sepolia server-route boundary can also be exercised against mock providers without sending anything to Sepolia:
+
+```sh
+npm --prefix packages/core run test:static-wallet-sepolia-server
+```
+
+Wallet teams can use this flow to evaluate opt-in installation on a fresh Safe 1.5. The experimental guard profile is restricted to local and Sepolia test assets. See the [implementation plan](../../packages/core/docs/superpowers/plans/2026-11-20-static-wallet.md).
 
 ## Integration for wallet teams
 

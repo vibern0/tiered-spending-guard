@@ -27,13 +27,30 @@ header {
   color: #4c765a;
 }
 .badge {
-  margin-left: auto;
+  margin-left: 2px;
   font-size: 10px;
   letter-spacing: 0.12em;
   background: #e5e9df;
   padding: 7px 9px;
   border-radius: 5px;
   color: #5e6b5e;
+}
+.network-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #68736c;
+  font-size: 11px;
+}
+.network-picker select {
+  max-width: 132px;
+  padding: 6px 7px;
+  border: 1px solid #a1ada4;
+  border-radius: 6px;
+  background: white;
+  color: #314638;
+  font: inherit;
 }
 .card {
   background: #fff;
@@ -163,6 +180,17 @@ footer {
   color: #456950;
 }
 @media (max-width: 500px) {
+  header {
+    flex-wrap: wrap;
+  }
+  .badge {
+    margin-left: auto;
+  }
+  .network-picker {
+    width: 100%;
+    justify-content: flex-end;
+    order: 3;
+  }
   main {
     margin: 30px auto;
     padding: 0 15px;

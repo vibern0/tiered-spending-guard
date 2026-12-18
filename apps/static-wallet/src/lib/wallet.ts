@@ -3,10 +3,10 @@ import {
   createPublicClient,
   defineChain,
   encodeAbiParameters,
-  encodeDeployData,
   encodeFunctionData,
   erc20Abi,
   isAddress,
+  getAddress,
   getContractAddress,
   http,
   hashTypedData,
@@ -28,7 +28,7 @@ import {
   toPackedUserOperation,
 } from "viem/account-abstraction";
 import artifacts from "./artifacts.json";
-import { providerFields, RpcRejection } from "./provider";
+import { providerFields, RpcRejection, verificationGasForPasskey } from "./provider";
 import {
   X,
   Y,
@@ -37,12 +37,13 @@ import {
   transferTier,
   tokenAmount,
 } from "./transfer";
-import { encodeGuardContractSignatures } from "../../../packages/sdk/src/signers/guard-signatures";
+import { encodeGuardContractSignatures } from "@tiered-spending-guard/sdk/signers/guard-signatures";
 import { readQueue, delayedUsage, queueStatus, type Queued } from "./queue";
-import { signPasskey } from "./passkey";
+import { estimatePasskeySlot, signPasskey } from "./passkey";
 import {
-  assertLocal,
+  assertManifest,
   parseRecord,
+  recipientError,
   same,
   policyMatches,
   type Manifest,
@@ -53,7 +54,7 @@ import {
 export {
   KEY,
   parseRecord,
-  assertLocal,
+  assertManifest,
   classifyState,
   policyMatches,
   type Manifest,
@@ -62,9 +63,10 @@ export {
 } from "./model";
 import {
   buildSafe4337RouteInstall,
+  zodiacModuleProxy,
   verifySafe4337RouteTopology,
-} from "../../../packages/sdk/src/topology/safe4337-route-install";
-import { encodeCallOnlyBatch } from "../../../packages/sdk/src/topology/multisend";
+} from "@tiered-spending-guard/sdk/topology/safe4337-route-install";
+import { encodeCallOnlyBatch } from "@tiered-spending-guard/sdk/topology/multisend";
 
 type ArtifactName = keyof typeof artifacts;
 const abi = (name: ArtifactName) => artifacts[name].abi as Abi;
@@ -85,6 +87,7 @@ const epAbi = parseAbi([
   "function getNonce(address,uint192) view returns(uint256)",
   "function getUserOpHash((address sender,uint256 nonce,bytes initCode,bytes callData,bytes32 accountGasLimits,uint256 preVerificationGas,bytes32 gasFees,bytes paymasterAndData,bytes signature)) view returns(bytes32)",
 ]);
+const usdcProxyAbi = parseAbi(["function implementation() view returns (address)"]);
 const executeFullOp = toFunctionSelector(
   "executeUserOp((address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes),bytes32)",
 );
@@ -143,6 +146,23 @@ function rpcJson(value: unknown): unknown {
     JSON.stringify(value, (_, v) => (typeof v === "bigint" ? toHex(v) : v)),
   );
 }
+// Bundler receipts can arrive before all read RPC replicas have the block.
+// Never retry a submission here or treat an inconsistent nonempty result as missing.
+async function readAfterInclusion<T>(read: () => Promise<T>, missing: (value: T) => boolean): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await read();
+      if (!missing(result) || attempt === 5) return result;
+    } catch (error) {
+      if (!(error instanceof Error) || !/block not found|unknown block|header not found/i.test(error.message))
+        throw error;
+      if (attempt === 5)
+        throw Error("The RPC cannot see the receipt block yet. Refresh to check again.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
 export class Wallet {
   readonly client;
   constructor(
@@ -150,11 +170,11 @@ export class Wallet {
     readonly persist: (r: WalletRecord) => void,
     readonly progress: (s: string) => void,
   ) {
-    assertLocal(manifest);
+    assertManifest(manifest);
     this.client = createPublicClient({
       chain: defineChain({
-        id: 31337,
-        name: "Disposable research chain",
+        id: manifest.chainId,
+        name: manifest.chainId === 31337 ? "Disposable research chain" : "Ethereum Sepolia",
         nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
         rpcUrls: { default: { http: [manifest.rpcUrl] } },
       }),
@@ -192,13 +212,11 @@ export class Wallet {
     });
   }
   async preflight() {
-    if ((await this.client.getChainId()) !== 31337)
+    if ((await this.client.getChainId()) !== this.manifest.chainId)
       throw Error("RPC chain changed. Refusing to sign.");
     const m = this.manifest;
-    if (!same(m.hashes.token, artifacts.token.runtimeHash))
-      throw Error(
-        "This local chain does not match the reviewed USDC token profile.",
-      );
+    if (m.chainId === 31337 && !m.moduleFactory)
+      throw Error("This local chain predates sponsored protection. Restart the disposable wallet testnet with npm run wallet:dev.");
     for (const name of [
       "entryPoint",
       "singleton",
@@ -209,14 +227,33 @@ export class Wallet {
       "multiSendCallOnly",
       "signerFactory",
       "verifier",
-      "createCall",
+      "moduleFactory",
+      "routerImplementation",
+      "guardImplementation",
+      "delayImplementation",
       "paymaster",
-      "recipient",
       "token",
     ] as const) {
       const code = await this.client.getCode({ address: m[name] });
       if (!code || code === "0x" || !same(keccak256(code), m.hashes[name]))
-        throw Error(`Local ${name} runtime does not match the manifest.`);
+        throw Error(`${m.chainId === 31337 ? "Local" : "Sepolia"} ${name} runtime does not match the manifest.`);
+    }
+    if (!same(await this.read("router", m.routerImplementation, "PAYMASTER"), m.paymaster) ||
+        !same(await this.read("router", m.routerImplementation, "TOKEN"), m.token))
+      throw Error("The shared router does not match the selected paymaster and token.");
+    if (m.chainId === 11155111) {
+      if (!m.tokenImplementation || !m.hashes.tokenImplementation)
+        throw Error("Sepolia USDC implementation identity is missing from the manifest.");
+      const implementation = await this.client.readContract({
+        address: m.token,
+        abi: usdcProxyAbi,
+        functionName: "implementation",
+      });
+      if (!same(implementation, m.tokenImplementation))
+        throw Error("Sepolia USDC proxy implementation changed.");
+      const implementationCode = await this.client.getCode({ address: m.tokenImplementation });
+      if (!implementationCode || implementationCode === "0x" || !same(keccak256(implementationCode), m.hashes.tokenImplementation))
+        throw Error("Sepolia USDC implementation runtime does not match the manifest.");
     }
     const points = await this.rpc("eth_supportedEntryPoints");
     if (!Array.isArray(points) || !points.some((a) => same(a, m.entryPoint)))
@@ -306,8 +343,8 @@ export class Wallet {
     const initializer = this.initialization(primary);
     const safe = await this.predict(initializer, salt);
     const record: WalletRecord = {
-      version: 1,
-      chainId: 31337,
+      version: 2,
+      chainId: this.manifest.chainId,
       safe,
       primary,
       salt,
@@ -319,6 +356,8 @@ export class Wallet {
   async validateRecord(r: WalletRecord) {
     if (!parseRecord(JSON.stringify(r)))
       throw Error("Invalid saved wallet metadata.");
+    if (r.chainId !== this.manifest.chainId)
+      throw Error("Saved wallet belongs to a different network.");
     const m = this.manifest;
     for (const credential of [
       r.primary,
@@ -370,19 +409,22 @@ export class Wallet {
       !receipt.receipt?.blockHash
     )
       throw Error("Bundler receipt does not match the pending operation.");
-    const events = await this.client.getLogs({
-      address: this.manifest.entryPoint,
-      blockHash: receipt.receipt.blockHash,
-      event: parseAbiItem(
-        "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
-      ),
-      args: {
-        userOpHash: hash,
-        sender: r.safe,
-        paymaster: this.manifest.paymaster,
-      },
-      strict: true,
-    });
+    const events = await readAfterInclusion(
+      () => this.client.getLogs({
+        address: this.manifest.entryPoint,
+        blockHash: receipt.receipt.blockHash,
+        event: parseAbiItem(
+          "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
+        ),
+        args: {
+          userOpHash: hash,
+          sender: r.safe,
+          paymaster: this.manifest.paymaster,
+        },
+        strict: true,
+      }),
+      (logs) => logs.length === 0,
+    );
     if (
       events.length !== 1 ||
       !same(events[0].transactionHash, receipt.receipt.transactionHash) ||
@@ -453,43 +495,65 @@ export class Wallet {
             estimateProof,
             approval.requiresSecondary ? estimateProof : "0x",
           ])
-        : toHex(0, { size: 12 }),
+        : concatHex([
+            toHex(0, { size: 12 }),
+            estimatePasskeySlot(r.primary.signer, maxProofBytes),
+          ]),
       ...(factoryData ? { factory: m.proxyFactory, factoryData } : {}),
     };
+    const sponsorshipContext = m.chainId === 11155111
+      ? { sponsorshipPolicyId: m.sponsorshipPolicyId }
+      : {};
     op = {
       ...op,
       ...providerFields(
         await this.rpc("pm_getPaymasterStubData", [
           op,
           m.entryPoint,
-          toHex(31337),
-          {},
+          toHex(m.chainId),
+          sponsorshipContext,
         ]),
-        "sponsor",
+        "stub",
         m.paymaster,
       ),
     };
+    const estimate = providerFields(
+      await this.rpc("eth_estimateUserOperationGas", [
+        { paymasterVerificationGasLimit: 0n, ...op },
+        m.entryPoint,
+      ]),
+      "gas",
+      m.paymaster,
+    );
     op = {
       ...op,
-      ...providerFields(
-        await this.rpc("eth_estimateUserOperationGas", [op, m.entryPoint]),
-        "gas",
-        m.paymaster,
+      ...estimate,
+      verificationGasLimit: verificationGasForPasskey(
+        estimate.verificationGasLimit as bigint,
+        m.chainId,
+        !factoryData && !approval && same(signingModule, m.standardModule),
       ),
+      paymasterPostOpGasLimit: op.paymasterPostOpGasLimit,
+      paymasterVerificationGasLimit:
+        op.paymasterVerificationGasLimit ?? estimate.paymasterVerificationGasLimit,
     };
+    if (!op.paymasterVerificationGasLimit)
+      throw Error("Missing paymaster verification gas after estimation.");
     op = {
       ...op,
       ...providerFields(
         await this.rpc("pm_getPaymasterData", [
           op,
           m.entryPoint,
-          toHex(31337),
-          {},
+          toHex(m.chainId),
+          sponsorshipContext,
         ]),
         "sponsor",
         m.paymaster,
       ),
     };
+    if (!op.paymasterVerificationGasLimit)
+      throw Error("Invalid final paymaster verification gas.");
     if (
       op.callGasLimit +
         op.verificationGasLimit +
@@ -498,7 +562,7 @@ export class Wallet {
         op.paymasterPostOpGasLimit >
       16_500_000n
     )
-      throw Error("Operation exceeds the local sponsored gas budget.");
+      throw Error("Operation exceeds the sponsored gas budget.");
     this.progress(`${label} · approve with your primary passkey`);
     const hash = await this.client.readContract({
       address: m.entryPoint,
@@ -560,10 +624,13 @@ export class Wallet {
         "getOperationHash",
         [toPackedUserOperation(op)],
       );
-      op.signature = concatHex([
+      const signature = concatHex([
         toHex(0, { size: 12 }),
         await signPasskey(r.primary, digest),
       ]);
+      if (size(signature) > size(op.signature))
+        throw Error("Passkey proof exceeds the sponsored estimate.");
+      op.signature = signature;
     }
     await this.preflight();
     await beforeBroadcast?.();
@@ -667,54 +734,30 @@ export class Wallet {
   }
   async components(r: WalletRecord) {
     const m = this.manifest;
-    const salt = keccak256(concatHex([r.salt, padHex(r.safe, { size: 32 })]));
-    const deployment = (
-      name: "router" | "delay" | "guard",
-      args: readonly unknown[],
-    ) => {
-      const init = encodeDeployData({
-        abi: abi(name),
-        bytecode: artifacts[name].bytecode as Hex,
-        args,
-      });
-      return {
-        init,
-        address: getContractAddress({
-          opcode: "CREATE2",
-          from: m.createCall,
-          salt,
-          bytecode: init,
-        }),
-      };
-    };
-    const router = deployment("router", [
-      r.safe,
-      m.standardModule,
-      m.entryPoint,
-      m.token,
-      m.paymaster,
-    ]);
-    const routerRuntime = (await this.client.call({ data: router.init })).data;
-    if (!routerRuntime)
-      throw Error("Cannot independently derive router runtime.");
-    const delay = deployment("delay", [r.safe, r.safe, r.safe, 120n, 600n]);
-    const guard = deployment("guard", [
-      [r.safe, r.primary.signer, zeroAddress, delay.address, 86400n, 0n],
-      keccak256(routerRuntime),
-    ]);
-    const guardRuntime = (await this.client.call({ data: guard.init })).data;
-    const delayRuntime = (await this.client.call({ data: delay.init })).data;
-    if (!guardRuntime || !delayRuntime)
-      throw Error("Cannot independently derive policy runtimes.");
+    const nonce = BigInt(keccak256(encodeAbiParameters(
+      [{ type: "uint256" }, { type: "address" }, { type: "uint256" }, { type: "bytes32" }],
+      [BigInt(m.chainId), r.safe, BigInt(r.version), r.salt],
+    )));
+    const proxy = (implementation: Address, init: Hex) => ({
+      ...zodiacModuleProxy(m.moduleFactory, implementation, init, nonce),
+      calldata: data("moduleFactory", "deployModule", [implementation, init, nonce]),
+    });
+    const router = proxy(m.routerImplementation, data("router", "initializeProxy", [r.safe]));
+    const delay = proxy(m.delayImplementation, data("delay", "setUp", [
+      encodeAbiParameters(
+        [{ type: "address" }, { type: "address" }, { type: "address" }, { type: "uint256" }, { type: "uint256" }],
+        [r.safe, r.safe, r.safe, 120n, 600n],
+      ),
+    ]));
+    const guard = proxy(m.guardImplementation, data("guard", "initializeProxy", [
+      r.safe, r.primary.signer, delay.address, router.address,
+    ]));
     return {
-      router,
-      delay,
-      guard,
-      salt,
+      router, delay, guard,
       hashes: {
-        router: keccak256(routerRuntime),
-        guard: keccak256(guardRuntime),
-        delay: keccak256(delayRuntime),
+        router: router.runtimeHash,
+        guard: guard.runtimeHash,
+        delay: delay.runtimeHash,
         safe: keccak256(artifacts.proxy.deployedBytecode as Hex),
         standardModule: m.hashes.standardModule,
       },
@@ -736,6 +779,15 @@ export class Wallet {
         delay: c.delay.address,
         guard: c.guard.address,
         hashes: c.hashes,
+        proxies: {
+          token: this.manifest.token,
+          paymaster: this.manifest.paymaster,
+          implementations: {
+            router: { address: this.manifest.routerImplementation, hash: this.manifest.hashes.routerImplementation },
+            guard: { address: this.manifest.guardImplementation, hash: this.manifest.hashes.guardImplementation },
+            delay: { address: this.manifest.delayImplementation, hash: this.manifest.hashes.delayImplementation },
+          },
+        },
         client: {
           getBytecode: ({ address }) => this.client.getCode({ address }),
           getStorageAt: ({ address, slot }) =>
@@ -945,6 +997,7 @@ export class Wallet {
     now: bigint,
   ) {
     const recipient = r.recipient ?? this.manifest.recipient;
+    if (!recipient) throw Error("Missing approved USDC recipient.");
     const [spend, queue, delayed] = await Promise.all([
       this.client.readContract({
         address: guard,
@@ -982,6 +1035,8 @@ export class Wallet {
     if ((await this.inspect(r)) !== "enabled" || !r.secondary)
       throw Error("Verify the protected USDC wallet first.");
     const c = await this.components(r);
+    const recipient = r.recipient ?? this.manifest.recipient;
+    if (!recipient) throw Error("Missing approved USDC recipient.");
     const checkHead = async () => {
       const [block, pending] = await Promise.all([
         this.client.getBlock(),
@@ -991,7 +1046,7 @@ export class Wallet {
         this.client,
         c.delay.address,
         this.manifest.token,
-        r.recipient ?? this.manifest.recipient,
+        recipient,
         block.number,
       );
       if (!head || head.nonce !== selected.nonce || head.hash !== selected.hash)
@@ -1051,22 +1106,18 @@ export class Wallet {
   }
   async enable(
     r: WalletRecord,
-    recipient: string = r.recipient ?? this.manifest.recipient,
+    recipient: string = r.recipient ?? this.manifest.recipient ?? "",
   ) {
     await this.preflight();
     const state = await this.inspect(r);
     if (state === "enabled") return;
     if (state !== "ordinary")
       throw Error("This Safe is not eligible for installation.");
-    if (
-      !isAddress(recipient) ||
-      same(recipient, zeroAddress) ||
-      same(recipient, r.safe)
-    )
-      throw Error("Choose a valid recipient different from your Safe.");
+    const problem = recipientError(recipient, r.safe);
+    if (problem) throw Error(problem);
     if (r.recipient && !same(r.recipient, recipient))
       throw Error("Continue with the original recipient.");
-    r.recipient = recipient;
+    r.recipient = getAddress(recipient);
     this.persist(r);
     if (!r.secondary) {
       r.secondary = await this.enroll("secondary");
@@ -1082,13 +1133,42 @@ export class Wallet {
     const calls: { to: Address; value: bigint; data: Hex; operation: 0 }[] = [];
     const add = (to: Address, calldata: Hex) =>
       calls.push({ to, value: 0n, data: calldata, operation: 0 });
-    for (const item of [c.router, c.delay, c.guard]) {
-      const code = await this.client.getCode({ address: item.address });
-      if (!code || code === "0x")
-        add(
-          m.createCall,
-          data("createCall", "performCreate2", [0n, item.init, c.salt]),
-        );
+    const submitBatch = async (label: string) => {
+      const calldata = encodeFunctionData({
+        abi: parseAbi(["function multiSend(bytes)"]),
+        functionName: "multiSend",
+        args: [encodeCallOnlyBatch(calls)],
+      });
+      try {
+        await this.inner(r, m.multiSendCallOnly, calldata, 1, label);
+      } catch (error) {
+        if (error instanceof RpcRejection && !r.pending)
+          throw Error(`The provider rejected sponsored setup. Protection is still off. Your setup is saved. ${error.message.replace(/0x[0-9a-f]{64,}/gi, "(contract revert)")}`);
+        throw error;
+      }
+      calls.length = 0;
+    };
+    const components = ["router", "delay", "guard"] as const;
+    // The guard binds the initialized router. No clone is enabled until installation.
+    for (const name of components) {
+      const { address, runtimeHash, calldata } = c[name];
+      const existing = await this.client.getCode({ address });
+      if (existing && existing !== "0x") {
+        if (!same(keccak256(existing), runtimeHash))
+          throw Error(`Unexpected ${name} runtime. Setup stopped.`);
+        continue;
+      }
+      add(m.moduleFactory, calldata);
+    }
+    if (calls.length) await submitBatch("Set up protection contracts");
+    for (const name of components) {
+      const { address, runtimeHash } = c[name];
+      const code = await readAfterInclusion(
+        () => this.client.getCode({ address }),
+        (value) => !value || value === "0x",
+      );
+      if (!code || code === "0x" || !same(keccak256(code), runtimeHash))
+        throw Error(`Cannot verify ${name} deployment. Refresh before continuing.`);
     }
     if (!(await this.client.getCode({ address: r.secondary.signer })))
       add(
@@ -1106,10 +1186,6 @@ export class Wallet {
     if (!prepared) {
       add(
         c.guard.address,
-        data("guard", "configureAaRouter", [c.router.address]),
-      );
-      add(
-        c.guard.address,
         data("guard", "setAssetPolicy", [m.token, X, Y, X, Y, [r.recipient]]),
       );
       add(c.guard.address, data("guard", "addRouteOnlyTarget", [m.token]));
@@ -1121,18 +1197,7 @@ export class Wallet {
         ]),
       );
       add(c.delay.address, data("delay", "enableModule", [r.safe]));
-      const calldata = encodeFunctionData({
-        abi: parseAbi(["function multiSend(bytes)"]),
-        functionName: "multiSend",
-        args: [encodeCallOnlyBatch(calls)],
-      });
-      await this.inner(
-        r,
-        m.multiSendCallOnly,
-        calldata,
-        1,
-        "Prepare tiered spending",
-      );
+      await submitBatch("Prepare tiered spending");
     }
     const before = await this.topology(r, c, "before");
     if (!before.ok || !(await this.policy(r, c)))
