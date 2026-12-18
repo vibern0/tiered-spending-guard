@@ -1,0 +1,12 @@
+{
+  "hashes": {
+    "moduleFactory": "0x1b4011646a1ad54d9f0f58fff05a6a9146a7f88cb8c6dccdad16898ccd6cba57",
+    "routerImplementation": "0xe9e921479c4ed9d60e3482a29789f505ae95cb1f47fb79d3077c5843fd951807",
+    "guardImplementation": "0xefd7b844be9172c0b58b6a4516664f822c19a8ece19558583ae76fe54f765883",
+    "delayImplementation": "0x876306bce9ee16458f3a44b6c8db6a662a580baf3de98dff18fa2f39be6f8cea"
+  },
+  "moduleFactory": "0xBe4c0B5C25735d8d8dCD3073Cb0C9D802805E547",
+  "routerImplementation": "0x0eFE6c215c7151fd46AA7535adea2186E732B72d",
+  "guardImplementation": "0x4570bEaC640FB419a5b7eEf4822419f2Dd1E4FAc",
+  "delayImplementation": "0x7dc46B89A6E35D2c99A233b79B01Ba82bf32a45c"
+}

@@ -1,0 +1,7 @@
+node_modules/
+.next/
+dist/
+src/lib/artifacts.json
+public/local.json*
+test-results/
+next-env.d.ts
