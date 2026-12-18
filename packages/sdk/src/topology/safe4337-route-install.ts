@@ -1,4 +1,4 @@
-import { encodeFunctionData, isAddress, keccak256, parseAbi, zeroAddress, type Address, type Hex } from "viem";
+import { concatHex, encodeFunctionData, getContractAddress, toHex, isAddress, keccak256, parseAbi, zeroAddress, type Address, type Hex } from "viem";
 import { encodeCallOnlyBatch, type UnsignedSetupCall } from "./multisend";
 import type { TopologyReadClient, TopologyReport } from "./verify";
 
@@ -24,6 +24,19 @@ export type Safe4337RouteInstallInput = Readonly<{
 
 export type UnsignedSafeRouteInstall = Readonly<{ to: Address; value: 0n; data: Hex; operation: 1 }>;
 
+const proxyRuntime = (implementation: Address) => concatHex(["0x363d3d373d3d3d363d73", implementation, "0x5af43d82803e903d91602b57fd5bf3"]);
+
+/** Zodiac Core 4.3.0 deployModule binds the exact initializer and salt nonce. */
+export function zodiacModuleProxy(factory: Address, implementation: Address, initializer: Hex, saltNonce: bigint) {
+  const runtime = proxyRuntime(implementation);
+  const address = getContractAddress({
+    opcode: "CREATE2", from: factory,
+    bytecode: concatHex(["0x602d8060093d393df3", runtime]),
+    salt: keccak256(concatHex([keccak256(initializer), toHex(saltNonce, { size: 32 })])),
+  });
+  return { address, runtimeHash: keccak256(runtime) };
+}
+
 export type Safe4337RouteTopologyInput = Readonly<{
   safe: Address;
   standardModule: Address;
@@ -34,6 +47,11 @@ export type Safe4337RouteTopologyInput = Readonly<{
   primary: Address;
   entryPoint: Address;
   hashes: Readonly<{ safe: Hex; standardModule: Hex; router: Hex; delay: Hex; guard: Hex }>;
+  proxies?: {
+    token: Address;
+    paymaster: Address;
+    implementations: Record<"router" | "delay" | "guard", { address: Address; hash: Hex }>;
+  };
   client: TopologyReadClient;
 }>;
 
@@ -41,6 +59,7 @@ const ROUTE_ABI = parseAbi([
   "function VERSION() view returns (string)", "function getOwners() view returns (address[])", "function getThreshold() view returns (uint256)",
   "function getModulesPaginated(address,uint256) view returns (address[],address)",
   "function SAFE() view returns (address)", "function STANDARD_MODULE() view returns (address)", "function ENTRY_POINT() view returns (address)",
+  "function TOKEN() view returns (address)", "function PAYMASTER() view returns (address)",
   "function SUPPORTED_ENTRYPOINT() view returns (address)",
   "function config() view returns (address,address,address,address,uint64,uint64)", "function aaRouter() view returns (address)", "function expectedRouterRuntimeHash() view returns (bytes32)",
   "function owner() view returns (address)", "function avatar() view returns (address)", "function target() view returns (address)", "function isModuleEnabled(address) view returns (bool)",
@@ -77,6 +96,19 @@ export async function verifySafe4337RouteTopology(input: Safe4337RouteTopologyIn
   check("module EntryPoint", same(await read("module EntryPoint", input.standardModule, "SUPPORTED_ENTRYPOINT"), input.entryPoint));
   const config = await read("guard config", input.guard, "config");
   check("guard bindings", Array.isArray(config) && same(config[0], input.safe) && same(config[1], input.primary) && same(config[3], input.delay) && config[4] === 86400n);
+  if (input.proxies) {
+    check("proxy guard profile", Array.isArray(config) && same(config[2], zeroAddress) && config[5] === 0n);
+    check("router token", same(await read("router token", input.router, "TOKEN"), input.proxies.token));
+    check("router paymaster", same(await read("router paymaster", input.router, "PAYMASTER"), input.proxies.paymaster));
+    for (const name of ["router", "delay", "guard"] as const) {
+      const { address, hash } = input.proxies.implementations[name];
+      check(name + " proxy target", same(input.hashes[name], keccak256(proxyRuntime(address))));
+      try {
+        const bytes = await input.client.getBytecode({ address });
+        check(name + " implementation", !!bytes && bytes !== "0x" && same(keccak256(bytes), hash));
+      } catch { check(name + " implementation", false); }
+    }
+  }
   check("guard router", same(await read("guard router", input.guard, "aaRouter"), input.router));
   check("guard router runtime pin", same(await read("guard router runtime pin", input.guard, "expectedRouterRuntimeHash"), input.hashes.router));
   for (const name of ["owner", "avatar", "target"]) check(`Delay ${name}`, same(await read(`Delay ${name}`, input.delay, name), input.safe));

@@ -21,7 +21,7 @@ interface IInstantEntryPoint {
     function getUserOpHash(Safe4337RestrictedRouter.PackedUserOperation calldata op) external view returns (bytes32);
 }
 
-/// @notice Local-only Safe fallback/module accepting one signed, paymaster-backed GLD UserOperation.
+/// @notice Testnet Safe fallback/module accepting one signed, paymaster-backed USDC UserOperation.
 contract Safe4337InstantRouter is Safe4337RestrictedRouter {
     enum Tier { Base, StepUp, Queue, Cancel }
     struct Send {
@@ -46,6 +46,11 @@ contract Safe4337InstantRouter is Safe4337RestrictedRouter {
         if (token.code.length == 0 || paymaster.code.length == 0) revert InvalidConfiguration();
         TOKEN = token;
         PAYMASTER = paymaster;
+    }
+
+    /// @dev The constructor locks the implementation. Network bindings stay immutable.
+    function initializeProxy(address safe) external {
+        _bindSafe(safe);
     }
 
     function _requireEntryPoint() private view {
@@ -109,7 +114,7 @@ contract Safe4337InstantRouter is Safe4337RestrictedRouter {
         ISafe account = ISafe(payable(SAFE));
         if (abi.decode(account.getStorageAt(GUARD_SLOT, 1), (address)) != send.guard ||
             abi.decode(account.getStorageAt(MODULE_GUARD_SLOT, 1), (address)) != send.guard) revert InvalidConfiguration();
-        bytes32 domain = keccak256(abi.encode(DOMAIN, keccak256("GLD Instant Send"), keccak256("1"), block.chainid, address(this)));
+        bytes32 domain = keccak256(abi.encode(DOMAIN, keccak256("USDC Instant Send"), keccak256("1"), block.chainid, address(this)));
         bytes32 action = send.tier == Tier.Queue || send.tier == Tier.Cancel
             ? keccak256(abi.encode(send.tier == Tier.Cancel ? CANCEL_TYPE : QUEUE_TYPE, opHash, send.guard, IInstantGuard(send.guard).queueDelay()))
             : keccak256(abi.encode(SEND_TYPE, opHash, send.guard));

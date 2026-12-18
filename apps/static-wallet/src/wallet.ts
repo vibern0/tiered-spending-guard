@@ -509,7 +509,7 @@ export class Wallet {
     if (approval) {
       const domain = {
         // This protocol domain is fixed in the deployed router.
-        name: "GLD Instant Send",
+        name: "USDC Instant Send",
         version: "1",
         chainId: m.chainId,
         verifyingContract: signingModule,

@@ -24,7 +24,7 @@ contract Safe4337RestrictedRouter {
     bytes4 private constant OPERATION_HASH = bytes4(keccak256("getOperationHash((address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes))"));
     bytes32 private constant MODULE_RUNTIME_HASH = 0x2aea997c4e3cf0e2f333025372e219abcfde81c21fc2f8fb066414a5685dd3e0;
 
-    address public immutable SAFE;
+    address public SAFE;
     address public immutable STANDARD_MODULE;
     address public immutable ENTRY_POINT;
 
@@ -38,11 +38,16 @@ contract Safe4337RestrictedRouter {
         if (safe.code.length == 0 || standardModule.codehash != MODULE_RUNTIME_HASH) revert InvalidConfiguration();
         (bool ok, bytes memory result) = standardModule.staticcall(abi.encodeWithSignature("SUPPORTED_ENTRYPOINT()"));
         if (!ok || result.length != 32 || abi.decode(result, (address)) != entryPoint) revert InvalidConfiguration();
-        (ok, result) = safe.staticcall(abi.encodeWithSignature("VERSION()"));
-        if (!ok || keccak256(result) != keccak256(abi.encode("1.5.0"))) revert InvalidConfiguration();
-        SAFE = safe;
+        _bindSafe(safe);
         STANDARD_MODULE = standardModule;
         ENTRY_POINT = entryPoint;
+    }
+
+    function _bindSafe(address safe) internal {
+        if (SAFE != address(0) || safe.code.length == 0) revert InvalidConfiguration();
+        SAFE = safe;
+        (bool ok, bytes memory result) = safe.staticcall(abi.encodeWithSignature("VERSION()"));
+        if (!ok || keccak256(result) != keccak256(abi.encode("1.5.0"))) revert InvalidConfiguration();
     }
 
     fallback() external {

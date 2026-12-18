@@ -24,7 +24,7 @@ import {
   moduleArtifact,
 } from "../helpers/route-fixture";
 
-describe("sponsored single-assertion GLD route", () => {
+describe("sponsored single-assertion USDC route", () => {
   it("checks the current tier per execution, atomically, for signed operations in one EntryPoint bundle", async () => {
     const [bundler, sponsorSigner] = await hre.viem.getWalletClients();
     const client = await hre.viem.getPublicClient();
@@ -139,7 +139,7 @@ describe("sponsored single-assertion GLD route", () => {
       const sponsored = await sponsor(nonce, callData);
       const userOpHash = (await entry.read.getUserOpHash([sponsored])) as Hex;
       const domain = {
-        name: "GLD Instant Send",
+        name: "USDC Instant Send",
         version: "1",
         chainId: variation.chainId ?? 31337,
         verifyingContract: variation.signingRouter ?? f.router.address,

@@ -101,7 +101,7 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
     bool private pendingTokenProof;
     enum CheckPhase { Idle, Ordinary, DelayDirect, AaOuter, AaOwner, AaOwnerDone, AaReadyOuter, AaDelay, AaDelayDone, OperationArmed, OperationExecuting }
     CheckPhase private checkPhase;
-    bytes32 public immutable expectedRouterRuntimeHash;
+    bytes32 public expectedRouterRuntimeHash;
     address public aaRouter;
     mapping(address => bool) public routeOnlyTarget;
     address[] private routeTargets;
@@ -169,6 +169,18 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
             SignerKind.EcdsaExtension,
             initialConfig.ecdsaSecondary != address(0)
         );
+    }
+
+    /// @dev Set the same primary-only profile as the constructor and bind the exact
+    /// router before returning to Zodiac. Its runtime alone cannot identify a clone.
+    function initializeProxy(address safe, address primary, address delay, address router) external {
+        if (config.safe != address(0) || safe == address(0) || primary == address(0) ||
+            delay == address(0) || router.code.length == 0) revert InvalidConfig();
+        config = GuardConfig(safe, primary, address(0), delay, 86400, 0);
+        primarySigner = SignerConfig(primary, SignerRole.Primary, SignerKind.SafeContractSignature, true);
+        ecdsaSecondary.kind = SignerKind.EcdsaExtension;
+        expectedRouterRuntimeHash = router.codehash;
+        _bindRouter(router);
     }
 
     /// @notice Sets or tightens the spending policy for one token.
@@ -259,6 +271,10 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
 
     /// @notice Binds one restricted AA router during installation, before either guard slot is active.
     function configureAaRouter(address router) external onlySafe {
+        _bindRouter(router);
+    }
+
+    function _bindRouter(address router) private {
         if (aaRouter != address(0) || router.codehash != expectedRouterRuntimeHash || router == config.delay) revert InvalidAaRoute();
         (bool ok, bytes memory result) = router.staticcall(abi.encodeWithSignature("SAFE()"));
         if (!ok || result.length != 32 || abi.decode(result, (address)) != config.safe) revert InvalidAaRoute();

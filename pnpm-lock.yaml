@@ -574,6 +574,9 @@ importers:
       '@gnosis-guild/zodiac':
         specifier: 5.0.1
         version: 5.0.1
+      '@gnosis-guild/zodiac-core':
+        specifier: 4.3.0
+        version: 4.3.0
       '@openzeppelin/contracts':
         specifier: 5.6.1
         version: 5.6.1

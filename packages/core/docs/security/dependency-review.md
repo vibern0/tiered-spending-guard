@@ -1,5 +1,11 @@
 # Security dependency review
 
+## 2026-12-18 static wallet proxy release
+
+Pinned the existing transitive `@gnosis-guild/zodiac-core` 4.3.0 directly for the Solidity import. Lockfile integrity is `sha512-ZDhJopoC6v/4RL5/WNHK9l/fy4jEdltoVWftIAshDurI4B8PdsDxwvOmeDDuU7oX8xmxhaUcQUVpVmB0SWycpw==`. Only its ModuleProxyFactory is imported. Source inspection confirmed exact initializer hashing, nonempty target checks, fixed 45-byte proxy runtime and rollback on failed initialization. Anyone can call the factory. Only the exact predicted addresses, initializer commitments and verified state qualify for installation. No implementation upgrades. The existing compiler-compatible Delay fixture uses its original setUp function.
+
+Local and [Sepolia](../evidence/2026-11-27-static-wallet-sepolia-contract-status.md#december-18-proxy-release) use the same solc 0.8.24 artifacts with network-specific router immutables. No independent audit of this factory build or proxy integration was established. Approval covers testnet research only.
+
 ## 2026-11-20 local Safe 4337 research additions
 
 These are exact **dev dependencies for local research**, not additions to the approved ordinary-Safe deployment profile. The original security dependency pins and `TieredSpendingGuard` runtime remain unchanged.
