@@ -8,5 +8,6 @@ export default async function Page({
   searchParams: Promise<{ network?: string }>;
 }) {
   const params = await searchParams;
-  return <WalletApp selectedNetwork={params.network === "sepolia" ? "sepolia" : "local"} />;
+  const sepolia = params.network === "sepolia";
+  return <WalletApp selectedNetwork={sepolia ? "sepolia" : "local"} />;
 }

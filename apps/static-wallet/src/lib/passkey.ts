@@ -1,5 +1,6 @@
 import {
   concatHex,
+  hexToBytes,
   encodeAbiParameters,
   padHex,
   sliceHex,
@@ -80,4 +81,40 @@ export async function signPasskey(c: Credential, hash: Hex) {
       ],
     ),
   );
+}
+
+// A local login challenge is deliberately longer than a 32-byte operation digest.
+// No assertion is sent to the server or encoded as a Safe signature.
+export async function verifyReconnect(c: Credential) {
+  const encoder = new TextEncoder();
+  const challenge = new Uint8Array([
+    ...encoder.encode("one-vault:reconnect:"),
+    ...crypto.getRandomValues(new Uint8Array(32)),
+  ]);
+  const { signature, webauthn, raw } = await toWebAuthnAccount({
+    credential: c,
+    rpId: location.hostname,
+  }).sign({ hash: toHex(challenge) });
+  const client = JSON.parse(webauthn.clientDataJSON);
+  const expected = btoa(String.fromCharCode(...challenge))
+    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  const auth = hexToBytes(webauthn.authenticatorData);
+  const digest = async (value: string) =>
+    new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+  if (
+    raw.id !== c.id || client.type !== "webauthn.get" ||
+    client.origin !== location.origin || client.crossOrigin === true ||
+    client.challenge !== expected || auth.length < 37 || (auth[32] & 5) !== 5 ||
+    toHex(auth.slice(0, 32)) !== toHex(await digest(location.hostname))
+  ) throw Error("The passkey did not verify this connection.");
+  const key = await crypto.subtle.importKey(
+    "raw", new Uint8Array([4, ...hexToBytes(c.publicKey)]),
+    { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"],
+  );
+  const valid = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" }, key,
+    new Uint8Array(hexToBytes(sliceHex(signature, 0, 64))),
+    new Uint8Array([...auth, ...await digest(webauthn.clientDataJSON)]),
+  );
+  if (!valid) throw Error("The passkey does not match this wallet.");
 }
