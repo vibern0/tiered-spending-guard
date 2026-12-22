@@ -32,11 +32,16 @@ export type WalletRecord = {
   salt: Hex;
   initializer: Hex;
   secondary?: Credential;
-  recipient?: Address;
+  recipients?: Address[];
   pending?: { hash: Hex; label: string };
 };
-export type WalletState = "undeployed" | "ordinary" | "enabled" | "blocked";
+export type WalletState = "undeployed" | "ordinary" | "enabled" | "previous" | "blocked";
 export const KEY = "static-vault.local.v2";
+export function walletStorageKey(m: Pick<Manifest, "chainId" | "rpcUrl">, separate: boolean) {
+  if (m.chainId === 31337) return KEY + ":" + m.rpcUrl;
+  return KEY + ":" + m.chainId + (separate ? ":recipient-24h" : "");
+}
+
 export const same = (a: unknown, b: unknown) =>
   typeof a === "string" &&
   typeof b === "string" &&
@@ -50,6 +55,16 @@ export function recipientError(value: string, safe: Address) {
   if (same(value, safe)) return "This is your Safe’s own address. Enter a different receiving address.";
   return "";
 }
+export function listError(values: string[], safe: Address) {
+  if (!values.length) return "Choose at least one withdrawal recipient.";
+  for (const address of values) {
+    const error = recipientError(address, safe);
+    if (error) return error;
+  }
+  return new Set(values.map(value => value.toLowerCase())).size === values.length
+    ? "" : "Enter each withdrawal address only once.";
+}
+
 export function assertManifest(
   m: Pick<Manifest, "chainId" | "rpcUrl" | "bundlerUrl" | "sponsorshipPolicyId">,
 ) {
@@ -88,6 +103,11 @@ export function parseRecord(raw: string | null): WalletRecord | null {
   if (!raw) return null;
   try {
     const r = JSON.parse(raw);
+    if (r.recipient !== undefined) {
+      if (r.recipients !== undefined) return null;
+      r.recipients = [r.recipient];
+      delete r.recipient;
+    }
     if (
       r.version !== 2 ||
       (r.chainId !== 31337 && r.chainId !== 11155111) ||
@@ -97,7 +117,7 @@ export function parseRecord(raw: string | null): WalletRecord | null {
       !/^0x[0-9a-f]{128}$/i.test(r.primary?.publicKey) ||
       !/^0x[0-9a-f]{64}$/i.test(r.salt) ||
       !/^0x(?:[0-9a-f]{2})+$/i.test(r.initializer) ||
-      (r.recipient !== undefined && !isAddress(r.recipient)) ||
+      (r.recipients !== undefined && (!Array.isArray(r.recipients) || listError(r.recipients, r.safe))) ||
       (r.secondary &&
         (!isAddress(r.secondary.signer) ||
           typeof r.secondary.id !== "string" ||
@@ -125,6 +145,8 @@ export function classifyState(
         ? "ordinary"
         : "blocked";
 }
+export const ANY_INSTANT = 2;
+
 export function policyMatches(
   p: readonly unknown[],
   s: readonly unknown[],
@@ -136,7 +158,7 @@ export function policyMatches(
     p[1] === Y &&
     p[2] === X &&
     p[3] === Y &&
-    Number(p[4]) === 0 &&
+    Number(p[4]) === ANY_INSTANT &&
     same(s[0], secondary) &&
     Number(s[1]) === 0 &&
     s[2] === true

@@ -1,5 +1,9 @@
 # Security dependency review
 
+## Static wallet Sepolia read aggregation
+
+The pinned viem 2.56.7 Sepolia chain config names Multicall3 at `0xca11bde05977b3631167028862be2a173976ca11` from block 751532. The [upstream project](https://github.com/mds1/multicall3#readme) reports no audit. The runtime extracted from its published signed deployment transaction and the Sepolia eth_getCode response both hash to `0xd5c15df687b16f2ff992fc8d767b4216323184a2bbc6ee2f9c398c318e770891`. Enforce that pin on preview and preflight. Use aggregate3 only for caller-independent reads via eth_call. Never approve, fund, enable or delegate to the aggregator. No dependency or lockfile change. Sepolia research only.
+
 ## 2026-12-18 static wallet proxy release
 
 Pinned the existing transitive `@gnosis-guild/zodiac-core` 4.3.0 directly for the Solidity import. Lockfile integrity is `sha512-ZDhJopoC6v/4RL5/WNHK9l/fy4jEdltoVWftIAshDurI4B8PdsDxwvOmeDDuU7oX8xmxhaUcQUVpVmB0SWycpw==`. Only its ModuleProxyFactory is imported. Source inspection confirmed exact initializer hashing, nonempty target checks, fixed 45-byte proxy runtime and rollback on failed initialization. Anyone can call the factory. Only the exact predicted addresses, initializer commitments and verified state qualify for installation. No implementation upgrades. The existing compiler-compatible Delay fixture uses its original setUp function.

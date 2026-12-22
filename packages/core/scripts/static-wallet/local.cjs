@@ -10,6 +10,7 @@ const {
   encodeAbiParameters,
   keccak256,
   toHex,
+  toFunctionSelector,
 } = require("viem");
 const { toPackedUserOperation } = require("viem/account-abstraction");
 const { generatePrivateKey, privateKeyToAccount } = require("viem/accounts");
@@ -193,6 +194,10 @@ async function main() {
     if (ep?.toLowerCase() !== EP.toLowerCase())
       throw Error("Unsupported EntryPoint");
     if (method === "eth_estimateUserOperationGas") {
+      // The deployed full-operation router rejects unsigned proofs during estimation.
+      if (op.callData.startsWith(toFunctionSelector(
+        "executeUserOp((address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes),bytes32)",
+      ))) throw Error("AA23: router requires the final passkey signature");
       // Creation must budget for a Safe contract signature beyond its validity header.
       if (op.factory && (!op.signature || op.signature.length <= 2 + 2 * (12 + 97)))
         throw Error("Wallet creation estimate omitted the passkey proof");

@@ -31,3 +31,14 @@ export function transferTier(
   if (total > Y) return "delayed";
   return total <= X ? "base" : "step-up";
 }
+
+export function nextSpendingCheck(
+  now: bigint,
+  readyAt: bigint[],
+  queue: { readyAt: bigint; expiresAt: bigint }[],
+) {
+  let next = dayStart(now) + 86400n;
+  for (const time of [...readyAt, ...queue.flatMap(q => [q.readyAt, q.expiresAt + 1n])])
+    if (time > now && time < next) next = time;
+  return next;
+}

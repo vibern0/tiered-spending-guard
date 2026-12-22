@@ -28,7 +28,10 @@ function mock(label, port) {
     const body = JSON.parse(raw);
     forwarded.push({ label, body });
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: "forwarded" }));
+    const reply = ({ id }) => id === 99
+      ? { code: -32005, message: "Too Many Requests" }
+      : { jsonrpc: "2.0", id: id === 98 ? 1 : id, result: "forwarded" };
+    res.end(JSON.stringify(Array.isArray(body) ? body.map(reply).reverse() : reply(body)));
   }).listen(port, "127.0.0.1");
 }
 
@@ -102,4 +105,34 @@ test("keeps provider credentials server-side and pins the sponsorship policy", a
   const wrongPolicy = await request("pm_getPaymasterData", [{}, entryPoint, "0xaa36a7", { sponsorshipPolicyId: "sp_other" }]);
   assert.equal(wrongPolicy.status, 400);
   assert.equal(forwarded.length, 2);
+});
+
+test("only bounded, uniquely identified read batches reach the Sepolia RPC", async () => {
+  const origin = `http://127.0.0.1:${nextPort}`;
+  const send = body => fetch(origin + "/api/sepolia/rpc", {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const read = { jsonrpc: "2.0", id: 1, method: "eth_chainId" };
+  const count = forwarded.length;
+  for (const body of [[], [read, read], [read, null],
+    [read, { ...read, id: 2, method: "eth_sendUserOperation", params: [{}, entryPoint] }],
+    [read, { ...read, id: 2, method: "pm_getPaymasterData", params: [] }],
+    Array.from({ length: 65 }, (_, id) => ({ ...read, id })),
+  ]) assert.equal((await send(body)).ok, false);
+  assert.equal(forwarded.length, count);
+  const response = await send([read, { ...read, id: 2, method: "eth_blockNumber" }]);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).map(r => r.id).sort(), [1, 2]);
+  assert.equal(forwarded.length, count + 1);
+  assert.equal(forwarded.at(-1).label, "rpc");
+  assert.equal((await send([read, { ...read, id: 98 }])).status, 502);
+  const large = await send(Array.from({ length: 17 }, (_, id) => ({ ...read, id })));
+  assert.equal((await large.json()).length, 17);
+  assert.deepEqual(forwarded.slice(-2).map(item => item.body.length), [16, 1]);
+  const limited = await send([read, { ...read, id: 99 }]);
+  assert.equal(limited.status, 429);
+  assert.deepEqual((await limited.json()).map(item => [item.id, item.error.code]), [[1, -32005], [99, -32005]]);
+  assert.equal(forwarded.length, count + 6);
+  assert.deepEqual(forwarded.at(-1).body.map(item => item.id), [99]);
 });

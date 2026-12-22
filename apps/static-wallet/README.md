@@ -1,16 +1,30 @@
 # Static wallet
 
-Create a Safe with a passkey. Open **Settings** on the same wallet to enable tiered spending with a second passkey. The local chain uses a six-decimal mock USDC. In Settings, choose the approved recipient and enable protected USDC transfers. Send USDC from the wallet home. A primary passkey can spend 10 USDC per day. Both passkeys can spend up to 30 USDC per day combined. When a send would take instant spending over 30 USDC, the button changes to **Queue USDC**. Approve the full payment with both passkeys. The recipient receives USDC only when you execute the withdrawal.
+Create a Safe with a passkey. Open **Settings** on the same wallet to enable tiered spending with a second passkey. The local chain uses a six-decimal mock USDC. In Settings, choose one or more withdrawal recipients and enable protected USDC transfers. Send instant USDC to any valid receiving address other than this Safe. A primary passkey can spend 10 USDC per day. Both passkeys can spend up to 30 USDC per day combined. When a send would take instant spending over 30 USDC, the button changes to **Queue USDC**. The address must have been on the list for 24 hours before you can queue the payment with both passkeys. The clock starts when the guard policy is recorded onchain. Setup fixes this list. The recipient receives USDC only when you execute the withdrawal.
 
-For instant USDC sends, queue requests and cancellations, the browser finalizes sponsorship first. Every required passkey signs the same operation once. A send of 1 USDC and then 9.1 USDC takes three assertions in total. Queuing 20 USDC after those sends takes two assertions, one from each passkey. Browser tests count credential requests and authenticator events and check their credential IDs.
+For instant USDC sends, queue requests and cancellations, the browser uses fixed gas limits and finalizes sponsorship before signing. The router rejects unsigned gas estimation. The signed operation still undergoes bundler and onchain validation. Every required passkey signs the same operation once. A send of 1 USDC and then 9.1 USDC takes three assertions in total. Queuing 20 USDC after those sends takes two assertions, one from each passkey. Browser tests count credential requests and authenticator events and check their credential IDs.
 
 The wallet applies both thresholds to the same UTC day's total instant spending. Sending 1 USDC shows 1 / 10 USDC and 1 / 30 USDC. Sending another 9.1 USDC requires both passkeys and shows 10 / 10 USDC and 10.1 / 30 USDC. Further instant sends from this wallet require both passkeys until the daily reset. Delayed withdrawals are shown separately.
 
 The updated ERC-4337 guard enforces both thresholds against the same onchain instant total, including submissions from other clients. The primary-only counter records how much was actually sent with one passkey. Older guard deployments keep their original policy. A separate local chain can recreate the same Safe address with the original owner and fresh balances and spending counters. Enable protection in Settings on that chain.
 
+Opening a protected Sepolia wallet uses its local record to derive the guard and Delay addresses. With one recipient and no withdrawal history, five RPC methods check the network, both guard slots, the Multicall3 runtime, the latest block and a combined balance, allowance and queue snapshot. Incomplete setup, pending submissions and guard mismatches trigger full inspection. Logged-out startup makes no blockchain reads.
+
+The first full verification in a tab downloads and checks contract code. The wallet stores pinned code and bundler EntryPoint support in localStorage. Reload validates the cache against the manifest and saved wallet record. Logout and **Refresh onchain status** clear it. Use Refresh to check changes made elsewhere. Repeat sends normally take seven RPC methods through submission and two more if the first receipt check succeeds. A separate dashboard refresh reads the latest block and a combined snapshot. Provider throttling, slow inclusion, large recipient lists and withdrawal history can require more reads. Spending and queue snapshots also refresh at UTC midnight, recipient approval, withdrawal readiness or expiry. Local tests still poll the disposable chain so they can advance its clock.
+
 The withdrawal queue survives a page refresh. Cancel the oldest item with one approval from each passkey. Both approve its queue number, token, amount and recipient in one sponsored operation. A changed head requires a fresh review. Choose **Execute withdrawal** after 120 seconds and confirm the sponsored submission with the primary passkey. The execution window lasts 600 seconds. Clear an expired head with **Cancel withdrawal** to reach the next item.
 
+**Sepolia guard deployed and verified.** The [recipient policy release](../../packages/core/docs/evidence/2026-11-27-static-wallet-sepolia-contract-status.md#december-18-recipient-policy-release) applies to fresh installations. Existing guard proxies cannot be upgraded. Use an empty disposable Safe.
+
 The wallet supports both the disposable local chain and Ethereum Sepolia. Sepolia uses Circle test USDC at `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`; saved wallets and pending operations are isolated by network. The Sepolia route is an explicitly authorized testnet experiment using a fresh, empty Safe and faucet assets only. Playwright remains local-only. It does not make the route production-ready or close the separate ordinary-Safe evidence gate. See the [Sepolia contract status and pinned runtime hashes](../../packages/core/docs/evidence/2026-11-27-static-wallet-sepolia-contract-status.md) and [rollout design](../../packages/core/docs/superpowers/specs/2026-11-24-static-wallet-sepolia-rollout-design.md).
+
+## Log out and reconnect
+
+Choose **Log out** and download the reconnect file. Check that the download completed before confirming **Clear site data and log out**. This clears browser storage for this origin across networks, including older wallet records. Resolve outstanding submissions first. Keep each file private and retain the original passkeys. The file contains public signer details, credential identifiers, Safe setup data and withdrawal addresses. It cannot authorize payments. The passkeys alone cannot reconstruct the setup salt.
+
+Choose the original network and **Connect existing wallet** on the same hostname. Select the file, check the Safe address and verify your primary passkey. For a file containing multiple wallets on the same network, select one. Only the selected record is restored. Keep older files for other wallets. A previous guard stays read-only. Logging out does not delete passkeys, cancel withdrawals or move tokens.
+
+## Local setup
 
 From the repository root, use Node 24 and the workspace lockfile.
 
@@ -33,7 +47,7 @@ npm run wallet:build
 
 ## Manual Sepolia test
 
-Use a fresh browser profile and a newly created, disposable Safe. Never use the existing ordinary Safe, a wallet holding real assets, or a mainnet wallet record. Use only faucet Sepolia ETH and Circle Sepolia USDC. The wallet submits Safe/UserOperation actions from your passkey; the Next.js server only forwards public reads and the allowlisted EntryPoint 0.7 bundler/paymaster methods.
+Use a newly created, disposable Safe. If the homepage shows **Previous guard · read-only**, log out, keep the reconnect file, then choose **Create wallet**. No funds move between wallets. Never use the existing ordinary Safe, a wallet holding real assets, or a mainnet wallet record. Use only faucet Sepolia ETH and Circle Sepolia USDC. The wallet submits Safe/UserOperation actions from your passkey; the Next.js server only forwards public reads and the allowlisted EntryPoint 0.7 bundler/paymaster methods.
 
 The wallet requires a Pimlico Sepolia endpoint that supports EntryPoint `0x0000000071727De22E5E9d8BAf0edAc6f37da032`, the `pm_getPaymasterStubData` and `pm_getPaymasterData` methods, and ERC-7677-style sponsorship. Create a sponsorship policy in the Pimlico dashboard and set its ID as `STATIC_WALLET_SEPOLIA_SPONSORSHIP_POLICY_ID`. The server sends that ID in the ERC-7677 context for both paymaster requests and pins it before forwarding. Configure an Ethereum Sepolia read RPC and the Pimlico bundler URL with its API key. Keep provider URLs and API keys in server environment settings or a private environment file outside this repository; never commit them. For a deployed wallet, set these values in the hosting provider's server environment.
 
@@ -64,11 +78,11 @@ The Sepolia API routes fail closed unless the sponsorship policy ID, paymaster a
 
 Both networks use the [v2 proxy release](../../packages/core/docs/evidence/2026-11-27-static-wallet-sepolia-contract-status.md#december-18-proxy-release). The local fixture deploys the same artifacts with local addresses. Restart a pre-release disposable chain with `npm run wallet:dev` when you are ready to discard its state. V1 browser records remain untouched in their original namespace. Create a fresh empty v2 wallet. There is no automatic migration.
 
-1. Enter a recipient in Settings and enroll a distinct secondary passkey.
+1. Enter withdrawal recipients in Settings and enroll a distinct secondary passkey.
 2. Approve the sponsored proxy batch, policy preparation and installation. Each step requests two primary approvals, one for the Safe transaction and one for the final sponsored operation. No ETH deposit or manual deployment is required.
 3. Wait for **Enabled · verified onchain** before requesting test USDC. If setup is interrupted, reopen the same wallet and continue. The wallet verifies deployed code and policy before activating both guards.
 
-The three proxies have fixed implementation targets. The wallet checks their exact addresses, implementation hashes, router configuration and Safe bindings. Vivaldi completed sponsored Sepolia activation on an empty test Safe. Eligibility still depends on the configured Pimlico policy. If an earlier setup failed with AA24, reload the wallet in the same profile and choose **Settings → Continue enabling tiered spending**. Keep the existing credentials and recipient.
+The three proxies have fixed implementation targets. The wallet checks their exact addresses, implementation hashes, router configuration and Safe bindings. Vivaldi completed sponsored Sepolia activation with the previous guard on an empty test Safe. Eligibility still depends on the configured Pimlico policy. If an earlier setup failed with AA24, reload the wallet in the same profile and choose **Settings → Continue enabling tiered spending**. Keep the existing credentials and recipient.
 
 ## End-to-end wallet test
 
@@ -81,7 +95,7 @@ npm run wallet:test
 
 Playwright starts a fresh local Hardhat chain, bundler, paymaster and wallet UI for each run. It uses dedicated loopback ports (18547 for RPC and 15180 for the UI) and an isolated browser context with two virtual WebAuthn credentials. The runner shuts down its servers on exit. The test advances the disposable chain clock through the withdrawal cooldown.
 
-The scenario creates a Safe, enables protection in Settings, sends 1 USDC and then 9.1 USDC, and queues two identical 20 USDC withdrawals. It reloads the page, cancels only the first entry, then executes the second after 120 seconds. It checks passkey requests and assertions by credential, both guard slots, the daily meters, token balances, block timestamps and paymaster charges.
+The scenario creates a Safe, enables protection in Settings, sends 1 USDC and then 9.1 USDC, to an unlisted address and queues two 20 USDC withdrawals to different approved addresses. It reloads the page, cancels only the first entry, then executes the second after 120 seconds. It checks passkey requests and assertions by credential, both guard slots, the daily meters, token balances, block timestamps and paymaster charges.
 
 The Sepolia server-route boundary can also be exercised against mock providers without sending anything to Sepolia:
 

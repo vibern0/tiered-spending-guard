@@ -79,51 +79,67 @@ export async function verifySafe4337RouteTopology(input: Safe4337RouteTopologyIn
     try { return await input.client.readContract({ address, abi: ROUTE_ABI, functionName, args }); }
     catch { failures.push(`${label} read`); return undefined; }
   };
-  const code = async (name: keyof Safe4337RouteTopologyInput["hashes"], address: Address) => {
-    try { const actual = await input.client.getBytecode({ address }); check(`${name} runtime`, !!actual && actual !== "0x" && same(keccak256(actual), input.hashes[name])); }
-    catch { check(`${name} runtime`, false); }
+  // Schedule independent reads together so a batching transport can verify
+  // the topology in one round trip. Every failed read still fails the gate.
+  const runtime = async (label: string, address: Address, hash: Hex) => {
+    try {
+      const bytes = await input.client.getBytecode({ address });
+      check(label, !!bytes && bytes !== "0x" && same(keccak256(bytes), hash));
+    } catch { check(label, false); }
   };
-  for (const name of ["safe", "standardModule", "router", "delay", "guard"] as const) await code(name, input[name]);
-  try { const actual = await input.client.getBytecode({ address: input.multiSendCallOnly }); check("MultiSendCallOnly runtime", !!actual && actual !== "0x" && same(keccak256(actual), MULTISEND_CALL_ONLY_RUNTIME_HASH)); }
-  catch { check("MultiSendCallOnly runtime", false); }
-  check("Safe 1.5", (await read("Safe version", input.safe, "VERSION")) === "1.5.0");
-  const owners = await read("Safe owners", input.safe, "getOwners");
-  check("sole passkey owner", Array.isArray(owners) && owners.length === 1 && same(owners[0], input.primary));
-  check("Safe threshold", (await read("Safe threshold", input.safe, "getThreshold")) === 1n);
-  check("router Safe", same(await read("router Safe", input.router, "SAFE"), input.safe));
-  check("router module", same(await read("router module", input.router, "STANDARD_MODULE"), input.standardModule));
-  check("router EntryPoint", same(await read("router EntryPoint", input.router, "ENTRY_POINT"), input.entryPoint));
-  check("module EntryPoint", same(await read("module EntryPoint", input.standardModule, "SUPPORTED_ENTRYPOINT"), input.entryPoint));
-  const config = await read("guard config", input.guard, "config");
-  check("guard bindings", Array.isArray(config) && same(config[0], input.safe) && same(config[1], input.primary) && same(config[3], input.delay) && config[4] === 86400n);
-  if (input.proxies) {
-    check("proxy guard profile", Array.isArray(config) && same(config[2], zeroAddress) && config[5] === 0n);
-    check("router token", same(await read("router token", input.router, "TOKEN"), input.proxies.token));
-    check("router paymaster", same(await read("router paymaster", input.router, "PAYMASTER"), input.proxies.paymaster));
-    for (const name of ["router", "delay", "guard"] as const) {
-      const { address, hash } = input.proxies.implementations[name];
-      check(name + " proxy target", same(input.hashes[name], keccak256(proxyRuntime(address))));
-      try {
-        const bytes = await input.client.getBytecode({ address });
-        check(name + " implementation", !!bytes && bytes !== "0x" && same(keccak256(bytes), hash));
-      } catch { check(name + " implementation", false); }
-    }
-  }
-  check("guard router", same(await read("guard router", input.guard, "aaRouter"), input.router));
-  check("guard router runtime pin", same(await read("guard router runtime pin", input.guard, "expectedRouterRuntimeHash"), input.hashes.router));
-  for (const name of ["owner", "avatar", "target"]) check(`Delay ${name}`, same(await read(`Delay ${name}`, input.delay, name), input.safe));
-  check("Safe enabled on Delay", (await read("Delay upstream", input.delay, "isModuleEnabled", [input.safe])) === true);
   const expectedModules = phase === "before" ? [input.standardModule] : [input.router, input.delay];
-  const modules = await read("Safe modules", input.safe, "getModulesPaginated", [SENTINEL_MODULES, 10n]);
-  check("exact enabled modules", Array.isArray(modules) && Array.isArray(modules[0]) && modules[0].length === expectedModules.length && expectedModules.every(address => modules[0].some((actual: unknown) => same(actual, address))) && same(modules[1], SENTINEL_MODULES));
-  for (const [name, slot, expected] of [
+  const slots = [
     ["fallback", FALLBACK_SLOT, phase === "before" ? input.standardModule : input.router],
     ["transaction guard", GUARD_SLOT, phase === "before" ? zeroAddress : input.guard],
     ["module guard", MODULE_GUARD_SLOT, phase === "before" ? zeroAddress : input.guard],
-  ] as const) {
-    try { const word = await input.client.getStorageAt({ address: input.safe, slot }); check(name, !!word && same(`0x${word.slice(-40)}`, expected)); }
-    catch { check(name, false); }
-  }
+  ] as const;
+  const bindings = [
+    ["router Safe", input.router, "SAFE", input.safe],
+    ["router module", input.router, "STANDARD_MODULE", input.standardModule],
+    ["router EntryPoint", input.router, "ENTRY_POINT", input.entryPoint],
+    ["module EntryPoint", input.standardModule, "SUPPORTED_ENTRYPOINT", input.entryPoint],
+    ["guard router", input.guard, "aaRouter", input.router],
+    ["guard router runtime pin", input.guard, "expectedRouterRuntimeHash", input.hashes.router],
+    ["Delay owner", input.delay, "owner", input.safe],
+    ["Delay avatar", input.delay, "avatar", input.safe],
+    ["Delay target", input.delay, "target", input.safe],
+    ...(input.proxies ? [
+      ["router token", input.router, "TOKEN", input.proxies.token],
+      ["router paymaster", input.router, "PAYMASTER", input.proxies.paymaster],
+    ] as const : []),
+  ] as const;
+  const proxies = input.proxies;
+  const [version, owners, threshold, config, upstream, modules] = await Promise.all([
+    read("Safe version", input.safe, "VERSION"),
+    read("Safe owners", input.safe, "getOwners"),
+    read("Safe threshold", input.safe, "getThreshold"),
+    read("guard config", input.guard, "config"),
+    read("Delay upstream", input.delay, "isModuleEnabled", [input.safe]),
+    read("Safe modules", input.safe, "getModulesPaginated", [SENTINEL_MODULES, 10n]),
+    runtime("MultiSendCallOnly runtime", input.multiSendCallOnly, MULTISEND_CALL_ONLY_RUNTIME_HASH),
+    ...(["safe", "standardModule", "router", "delay", "guard"] as const).map(name =>
+      runtime(name + " runtime", input[name], input.hashes[name])),
+    ...bindings.map(async ([name, address, method, expected]) =>
+      check(name, same(await read(name, address, method), expected))),
+    ...slots.map(async ([name, slot, expected]) => {
+      try {
+        const word = await input.client.getStorageAt({ address: input.safe, slot });
+        check(name, !!word && same(`0x${word.slice(-40)}`, expected));
+      } catch { check(name, false); }
+    }),
+    ...(proxies ? (["router", "delay", "guard"] as const).map(name => {
+      const { address, hash } = proxies.implementations[name];
+      check(name + " proxy target", same(input.hashes[name], keccak256(proxyRuntime(address))));
+      return runtime(name + " implementation", address, hash);
+    }) : []),
+  ]);
+  check("Safe 1.5", version === "1.5.0");
+  check("sole passkey owner", Array.isArray(owners) && owners.length === 1 && same(owners[0], input.primary));
+  check("Safe threshold", threshold === 1n);
+  check("guard bindings", Array.isArray(config) && same(config[0], input.safe) && same(config[1], input.primary) && same(config[3], input.delay) && config[4] === 86400n);
+  if (proxies) check("proxy guard profile", Array.isArray(config) && same(config[2], zeroAddress) && config[5] === 0n);
+  check("Safe enabled on Delay", upstream === true);
+  check("exact enabled modules", Array.isArray(modules) && Array.isArray(modules[0]) && modules[0].length === expectedModules.length && expectedModules.every(address => modules[0].some((actual: unknown) => same(actual, address))) && same(modules[1], SENTINEL_MODULES));
   return { ok: failures.length === 0, failures, checked };
 }
 

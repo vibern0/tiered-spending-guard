@@ -1,3 +1,4 @@
+import { readAfterInclusion } from "./readAfterInclusion";
 import {
   decodeFunctionData,
   encodeFunctionData,
@@ -43,34 +44,52 @@ export function queueStatus(item: Queued, now: bigint) {
   return now > item.expiresAt ? "expired" : "ready";
 }
 
+// Scan newest first, keeping the snapshot tip fixed. Stop only after the
+// requested timestamp is covered, including its block at the page boundary.
+async function* historyPages(client: PublicClient, tip: bigint, since: bigint) {
+  const size = 10_000n;
+  for (let toBlock = tip; ; ) {
+    const fromBlock = toBlock >= size ? toBlock - size + 1n : 0n;
+    yield { fromBlock, toBlock };
+    if (fromBlock === 0n) return;
+    const first = await client.getBlock({ blockNumber: fromBlock });
+    if (first.timestamp <= since) return;
+    toBlock = fromBlock - 1n;
+  }
+}
+
 export async function readQueue(
   client: PublicClient,
   delay: Address,
   token: Address,
-  recipient: Address,
+  recipients: Address[],
   blockNumber: bigint,
-): Promise<Queued[]> {
+): Promise<{ head: bigint; queue: Queued[] }> {
   const contract = { address: delay, abi: delayAbi, blockNumber } as const;
-  const [head, tail, cooldown, expiration] = await Promise.all([
+  const [head, tail] = await Promise.all([
     client.readContract({ ...contract, functionName: "txNonce" }),
     client.readContract({ ...contract, functionName: "queueNonce" }),
+  ]);
+  if (head === tail) return { head, queue: [] };
+  const [oldest, cooldown, expiration] = await Promise.all([
+    client.readContract({ ...contract, functionName: "txCreatedAt", args: [head] }),
     client.readContract({ ...contract, functionName: "txCooldown" }),
     client.readContract({ ...contract, functionName: "txExpiration" }),
   ]);
-  if (head === tail) return [];
-  const logs = await client.getLogs({
-    address: delay,
-    event: added,
-    fromBlock: 0n,
-    toBlock: blockNumber,
-    strict: true,
-  });
-  const active = logs.filter(
-    (log) => log.args.queueNonce >= head && log.args.queueNonce < tail,
-  );
+  if (head > tail || !oldest) throw Error("Cannot verify the withdrawal queue head.");
+  const page = (range: { fromBlock: bigint; toBlock: bigint }) =>
+    client.getLogs({ address: delay, event: added, ...range, strict: true });
+  const active: Awaited<ReturnType<typeof page>> = [];
+  for await (const range of historyPages(client, blockNumber, oldest)) {
+    const logs = await readAfterInclusion(() => page(range));
+    active.unshift(...logs.filter(
+      log => log.args.queueNonce >= head && log.args.queueNonce < tail,
+    ));
+    if (BigInt(active.length) >= tail - head) break;
+  }
   if (BigInt(active.length) !== tail - head)
     throw Error("Cannot verify all pending withdrawals.");
-  return Promise.all(
+  const queue = await Promise.all(
     active.map(async ({ args }, index) => {
       const nonce = head + BigInt(index);
       const [stored, created] = await Promise.all([
@@ -104,7 +123,7 @@ export async function readQueue(
       const call = decodeFunctionData({ abi: erc20Abi, data: args.data });
       if (
         call.functionName !== "transfer" ||
-        call.args[0].toLowerCase() !== recipient.toLowerCase() ||
+        !recipients.some(address => address.toLowerCase() === call.args[0].toLowerCase()) ||
         call.args[1] <= 0n ||
         encodeFunctionData({
           abi: erc20Abi,
@@ -124,6 +143,7 @@ export async function readQueue(
       };
     }),
   );
+  return { head, queue };
 }
 
 // For the pinned USDC mock, transfer emits exactly one log before the Safe records
@@ -133,39 +153,40 @@ export async function delayedUsage(
   safe: Address,
   delay: Address,
   token: Address,
-  recipient: Address,
+  recipients: Address[],
   blockNumber: bigint,
   now: bigint,
 ) {
-  const successes = await client.getLogs({
-    address: safe,
-    event: moduleSuccess,
-    args: { module: delay },
-    fromBlock: 0n,
-    toBlock: blockNumber,
-    strict: true,
-  });
-  if (!successes.length) return 0n;
-  const transfers = await client.getLogs({
-    address: token,
-    event: transfer,
-    args: { from: safe, to: recipient },
-    fromBlock: successes[0].blockNumber,
-    toBlock: blockNumber,
-    strict: true,
-  });
-  const amounts = new Map(
-    transfers.map((l) => [`${l.transactionHash}:${l.logIndex}`, l.args.value]),
-  );
   let total = 0n;
-  for (const log of successes) {
-    const amount = amounts.get(`${log.transactionHash}:${log.logIndex - 1}`);
-    if (
-      amount &&
-      (await client.getBlock({ blockHash: log.blockHash })).timestamp >=
-        dayStart(now)
-    )
-      total += amount;
+  const start = dayStart(now);
+  for await (const range of historyPages(client, blockNumber, start)) {
+    const successes = await readAfterInclusion(() => client.getLogs({
+      address: safe,
+      event: moduleSuccess,
+      args: { module: delay },
+      ...range,
+      strict: true,
+    }));
+    if (!successes.length) continue;
+    const transfers = await readAfterInclusion(() => client.getLogs({
+      address: token,
+      event: transfer,
+      args: { from: safe, to: recipients },
+      fromBlock: successes[0].blockNumber,
+      toBlock: range.toBlock,
+      strict: true,
+    }));
+    const amounts = new Map(
+      transfers.map((l) => [`${l.transactionHash}:${l.logIndex}`, l.args.value]),
+    );
+    for (const log of successes) {
+      const amount = amounts.get(`${log.transactionHash}:${log.logIndex - 1}`);
+      if (
+        amount &&
+        (await client.getBlock({ blockHash: log.blockHash })).timestamp >= start
+      )
+        total += amount;
+    }
   }
   return total;
 }

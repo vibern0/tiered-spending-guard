@@ -94,3 +94,21 @@ export function verificationGasForPasskey(
     ? 650_000n
     : estimate;
 }
+
+// Safe4337InstantRouter validates real passkeys during validation AND execution.
+// A placeholder reverts before the bundler can size either phase. Reserve both
+// phases before sponsorship, which binds the gas limits into the signed hash.
+export async function operationGas(
+  chainId: number,
+  fullOperation: boolean,
+  estimateStandard: () => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  if (!fullOperation) return estimateStandard();
+  if (chainId !== 31337 && chainId !== 11155111) throw Error("Unsupported chain.");
+  return {
+    verificationGasLimit: 2_200_000n,
+    callGasLimit: 4_000_000n,
+    preVerificationGas: 250_000n,
+    paymasterVerificationGasLimit: chainId === 31337 ? 150_000n : 200_000n,
+  };
+}

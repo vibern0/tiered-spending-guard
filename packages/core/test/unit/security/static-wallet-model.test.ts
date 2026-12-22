@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assertManifest, parseRecord, type Manifest } from "../../../../../apps/static-wallet/src/lib/model";
+import { walletStorageKey, KEY, assertManifest, parseRecord, type Manifest } from "../../../../../apps/static-wallet/src/lib/model";
 
 const manifest = (chainId: Manifest["chainId"], path: string): Pick<Manifest, "chainId" | "rpcUrl" | "bundlerUrl" | "sponsorshipPolicyId"> => ({
   chainId,
@@ -39,4 +39,14 @@ describe("static wallet network profiles", () => {
     assert.notEqual(parseRecord(JSON.stringify({ ...common, chainId: 11155111 })), null);
     assert.equal(parseRecord(JSON.stringify({ ...common, chainId: 1 })), null);
   });
+});
+
+
+it("isolates new Sepolia setup from the saved wallet without changing local storage keys", () => {
+  const sepolia = manifest(11155111, "api/sepolia/rpc");
+  const local = manifest(31337, "local-rpc");
+  assert.equal(walletStorageKey(sepolia, false), KEY + ":11155111");
+  assert.equal(walletStorageKey(sepolia, true), KEY + ":11155111:recipient-24h");
+  assert.equal(walletStorageKey(local, true), KEY + ":" + local.rpcUrl);
+  assert.equal(walletStorageKey(local, false), walletStorageKey(local, true));
 });

@@ -151,6 +151,63 @@ export async function forwardSepoliaRpc(request: Request) {
 
   let body: any;
   try { body = JSON.parse(raw); } catch { return errorResponse(null, 400, -32700, "Invalid JSON"); }
+  if (Array.isArray(body)) {
+    if (!body.length || body.length > 64)
+      return errorResponse(null, 400, -32600, "Invalid read batch size");
+    const ids = new Set<number>();
+    for (const item of body) {
+      if (item?.jsonrpc !== "2.0" || !readMethods.has(item.method) ||
+          !Number.isSafeInteger(item.id) || ids.has(item.id) ||
+          (item.params !== undefined && !Array.isArray(item.params)))
+        return errorResponse(null, 400, -32600, "Invalid read batch");
+      ids.add(item.id);
+      item.params ??= [];
+    }
+    // A single JSON-RPC error cannot be correlated to a batch by the client.
+    const batchError = (status: number, code: number, message: string) =>
+      Response.json([...ids].map(id => ({ jsonrpc: "2.0", id, error: { code, message } })), {
+        status, headers: { "cache-control": "no-store" },
+      });
+    try {
+      const { rpcEndpoint } = configuration();
+      const replies = [];
+      const signal = AbortSignal.timeout(30_000);
+      // A provider can throttle individual reads inside an HTTP 200 response.
+      // Keep successful responses by ID, retry only missing throttled reads once.
+      for (let start = 0; start < body.length; start += 16) {
+        let pending = body.slice(start, start + 16);
+        for (let attempt = 0; pending.length; attempt++) {
+          if (attempt > 1)
+            return batchError(429, -32005, "Sepolia read limit reached. Wait before refreshing.");
+          if (start || attempt) await new Promise(resolve => setTimeout(resolve, attempt ? 2200 : 1100));
+          if (request.signal.aborted) throw Error();
+          const response = await fetch(rpcEndpoint, {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify(pending), signal, cache: "no-store", redirect: "error",
+          });
+          if (response.status === 429) continue;
+          if (!response.ok) throw Error();
+          const results = await response.json();
+          if (!Array.isArray(results) || results.length !== pending.length) throw Error();
+          const missing = new Set(pending.map((item: { id: number }) => item.id));
+          const seen = new Set<number>();
+          for (const result of results) {
+            if (result?.code === -32005 && result.id == null) continue;
+            if (result?.jsonrpc !== "2.0" || !missing.has(result.id) || seen.has(result.id) ||
+                (("result" in result) === ("error" in result))) throw Error();
+            seen.add(result.id);
+            if (result.error?.code === -32005) continue;
+            missing.delete(result.id);
+            replies.push(result);
+          }
+          pending = pending.filter((item: { id: number }) => missing.has(item.id));
+        }
+      }
+      return Response.json(replies, { headers: { "cache-control": "no-store" } });
+    } catch {
+      return batchError(502, -32000, "Could not verify Sepolia batch response");
+    }
+  }
   // viem omits params for reads that take no arguments.
   if (body?.params === undefined && ["eth_chainId", "eth_blockNumber", "eth_gasPrice", "eth_maxPriorityFeePerGas", "eth_supportedEntryPoints"].includes(body?.method))
     body.params = [];

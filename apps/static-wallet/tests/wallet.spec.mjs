@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import {
   createPublicClient,
@@ -6,6 +7,7 @@ import {
   http,
   parseAbi,
   parseUnits,
+  toFunctionSelector,
   zeroAddress,
 } from "viem";
 
@@ -97,6 +99,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
       args: [owner],
     });
   const recipient = getAddress(config.recipient);
+  const secondRecipient = "0x2222222222222222222222222222222222222222";
   const startingRecipientBalance = await tokenBalance(recipient);
   let safe;
   const balance = async (inSafe, received) => {
@@ -132,6 +135,11 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   await test.step("Enroll the secondary and enable the same guard in both Safe slots", async () => {
     await button("Settings").click();
     await page.getByLabel("Approved USDC recipient").fill(recipient);
+    await button("Add recipient").click();
+    const extra = page.getByLabel("Approved USDC recipient 2");
+    await extra.fill(recipient);
+    await expect(button("Enable protected USDC transfers")).toBeDisabled();
+    await extra.fill(secondRecipient);
     // Interrupt setup after the proxy batch. Neither guard can be active yet.
     let estimates = 0;
     let staleProxyRead = false;
@@ -205,7 +213,38 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   await expect(button("Send USDC")).toBeDisabled();
   await amount.fill("0.000001");
   await expect(button("Send USDC")).toBeEnabled();
+  const destination = page.getByLabel("Recipient", { exact: true });
+  await amount.fill("31");
+  await expect(button("Queue USDC")).toBeDisabled();
+  await expect(page.getByText(/24 hours of approval/)).toBeVisible();
+  await chain.request({ method: "evm_increaseTime", params: [86400] });
+  await chain.request({ method: "evm_mine", params: [] });
+  await expect(button("Queue USDC")).toBeEnabled();
+  const unlisted = "0x1111111111111111111111111111111111111111";
+  const initial = await tokenBalance(unlisted);
+  await destination.fill(unlisted);
+  await expect(button("Queue USDC")).toBeDisabled();
   const [primary, secondary] = keys.enrolled;
+  await test.step("Reject a mismatched EntryPoint hash before broadcast", async () => {
+    const selector = toFunctionSelector("getUserOpHash((address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes))");
+    let submissions = 0;
+    const mismatch = async route => {
+      const body = route.request().postDataJSON();
+      if (body?.method === "eth_sendUserOperation") submissions++;
+      if (body?.method === "eth_call" && body.params[0].data.startsWith(selector))
+        return route.fulfill({ json: { jsonrpc: "2.0", id: body.id, result: "0x" + "00".repeat(32) } });
+      return route.continue();
+    };
+    await page.route(config.rpcUrl + "/", mismatch);
+    await amount.fill("1");
+    await keys.confirm([primary], async () => {
+      await button("Send USDC").click();
+      await expect(page.getByText("EntryPoint operation hash mismatch.")).toBeVisible();
+    });
+    await page.unroute(config.rpcUrl + "/", mismatch);
+    expect(submissions).toBe(0);
+    expect(await tokenBalance(unlisted)).toBe(initial);
+  });
   for (const [value, ids, baseUsed, totalUsed] of [
     ["1", [primary], "1", "1"],
     ["9.1", [primary, secondary], "10", "10.1"],
@@ -226,14 +265,18 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
       ).toBeVisible();
     });
   }
+  expect(await tokenBalance(unlisted)).toBe(initial + parseUnits("10.1", 6));
+  await amount.fill("20");
+  await expect(button("Queue USDC")).toBeDisabled();
   for (const n of [0, 1]) {
     await test.step(`Queue the full 20 USDC as withdrawal #${n} with both passkeys`, async () => {
+      await destination.fill(n === 0 ? secondRecipient : recipient);
       await amount.fill("20");
       await keys.confirm([primary, secondary], async () => {
         await button("Queue USDC").click();
-        await expect(entry(n)).toBeVisible();
+        await expect(entry(n)).toContainText(n === 0 ? secondRecipient : recipient);
       });
-      await balance("89.9", "10.1");
+      await balance("89.9", "0");
     });
   }
   await test.step("Reload and cancel only the oldest withdrawal with both passkeys", async () => {
@@ -249,7 +292,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     });
     await expect(entry(0)).toHaveCount(0);
     await expect(entry(1)).toBeVisible();
-    await balance("89.9", "10.1");
+    await balance("89.9", "0");
   });
   await test.step("Execute the surviving withdrawal after its 120-second cooldown", async () => {
     await chain.request({ method: "evm_increaseTime", params: [121] });
@@ -275,7 +318,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
         .locator("..")
         .locator("dd"),
     ).toHaveText("20 USDC");
-    await balance("69.9", "30.1");
+    await balance("69.9", "20");
   });
   await test.step("Verify cooldown and sponsorship against EntryPoint receipts", async () => {
     const operations = await chain.getContractEvents({
@@ -318,6 +361,68 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     }
     expect(await chain.getBalance({ address: safe })).toBe(0n);
   });
+  await test.step("Log out, reject a forged file and reconnect with the primary passkey", async () => {
+    await page.evaluate(() => {
+      sessionStorage.setItem("temporary", "test");
+      localStorage.setItem("other", "test");
+      document.cookie = "temporary=test; path=/";
+    });
+    const other = await page.context().newPage();
+    await other.goto("/");
+    await expect(other.getByText("Tiered spending enabled")).toBeVisible();
+    await button("Log out").click();
+    const download = page.waitForEvent("download");
+    await button("Download reconnect file").click();
+    const buffer = await readFile(await (await download).path());
+    const backup = JSON.parse(buffer.toString());
+    expect(backup.wallets[0].safe).toBe(safe);
+    await button("Clear site data and log out").click();
+    await expect(other.getByRole("button", { name: "Connect existing wallet" })).toBeEnabled();
+    await other.close();
+    await expect(button("Connect existing wallet")).toBeEnabled();
+    await expect(button("Create wallet")).toBeEnabled();
+    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, ""]);
+    await button("Connect existing wallet").click();
+    const file = page.getByLabel("Reconnect file");
+    backup.wallets[0].salt = "0x" + "00".repeat(32);
+    await file.setInputFiles({ name: "wrong.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+    await button("Connect with passkey").click();
+    await expect(page.getByText("Saved Safe address does not match its initialization.")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.length)).toBe(0);
+    await file.setInputFiles({ name: "wallet.json", mimeType: "application/json", buffer });
+    await page.evaluate(() => {
+      const original = CredentialsContainer.prototype.get;
+      CredentialsContainer.prototype.get = async function (options) {
+        CredentialsContainer.prototype.get = original;
+        const credential = await original.call(this, options);
+        const signature = new Uint8Array(credential.response.signature);
+        signature[signature.length - 1] ^= 1;
+        Object.defineProperty(credential.response, "signature", { value: signature.buffer });
+        return credential;
+      };
+    });
+    await button("Connect with passkey").click();
+    await expect(page.getByText("The passkey does not match this wallet.")).toBeVisible();
+    expect(await page.evaluate(() => localStorage.length)).toBe(0);
+    await keys.confirm([primary], async () => {
+      await button("Connect with passkey").click();
+      await expect(page.getByText("Tiered spending enabled")).toBeVisible();
+    });
+    await expect(page.getByText(safe, { exact: true })).toBeVisible();
+    await expect(button("Send USDC")).toBeEnabled();
+    expect(keys.enrolled).toHaveLength(2);
+  });
+});
+
+test("reports missing guard code separately and blocks enrollment", async ({ page }) => {
+  await page.route("**/local.json", async (route) => {
+    const manifest = await (await route.fetch()).json();
+    manifest.guardImplementation = zeroAddress;
+    await route.fulfill({ json: manifest });
+  });
+  await page.goto("/");
+  await expect(page.getByText(`Local RPC returned no guard code at ${zeroAddress}.`, { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create wallet" })).toBeDisabled();
 });
 
 test("a token runtime mismatch cannot open the USDC wallet", async ({ page }) => {
