@@ -30,7 +30,7 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
     enum AuthorizationTier { Base, StepUp, DelayedProposal, Emergency }
     enum SignerRole { Primary, Secondary }
     enum SignerKind { SafeContractSignature, EcdsaExtension }
-    enum BaseRecipientMode { Allowlisted, AnyNonZero }
+    enum BaseRecipientMode { Allowlisted, AnyNonZero, AnyInstant }
 
     struct GuardConfig {
         address safe;
@@ -111,6 +111,7 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
     bytes32 private expectedAaDelayHash;
     address public maintenance;
     bool public frozen;
+    mapping(address => mapping(address => uint256)) public recipientReadyAt;
 
     error OnlySafe();
     error ReentrantCheck();
@@ -212,7 +213,7 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
         address[] calldata recipients,
         uint8 rawBaseRecipientMode
     ) external onlySafe {
-        if (rawBaseRecipientMode > uint8(BaseRecipientMode.AnyNonZero)) revert InvalidAssetPolicy();
+        if (rawBaseRecipientMode > uint8(BaseRecipientMode.AnyInstant)) revert InvalidAssetPolicy();
         _setAssetPolicyImmediate(token, basePerTransaction, stepUpPerTransaction, baseDailyLimit, instantDailyLimit, recipients, BaseRecipientMode(rawBaseRecipientMode));
     }
 
@@ -238,18 +239,7 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
                 if (!allowedRecipient[token][recipients[i]]) revert InvalidAssetPolicy();
             }
         }
-        assetPolicy[token] = AssetPolicy(basePerTransaction, stepUpPerTransaction, baseDailyLimit, instantDailyLimit, baseRecipientMode);
-        if (!configuredToken[token]) { configuredToken[token] = true; configuredTokens.push(token); }
-        address[] storage previousRecipients = policyRecipients[token];
-        for (uint256 i; i < previousRecipients.length; ++i) {
-            allowedRecipient[token][previousRecipients[i]] = false;
-        }
-        delete policyRecipients[token];
-        for (uint256 i; i < recipients.length; ++i) {
-            if (recipients[i] == address(0)) revert InvalidAssetPolicy();
-            allowedRecipient[token][recipients[i]] = true;
-            policyRecipients[token].push(recipients[i]);
-        }
+        _setAssetPolicy(token, basePerTransaction, stepUpPerTransaction, baseDailyLimit, instantDailyLimit, recipients, baseRecipientMode);
     }
 
     /// @notice Records the delegatecall helper used for delayed guard/signature repairs.
@@ -330,7 +320,7 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
     /// @param instantDaily New shared immediate daily cap.
     /// @param recipients New exact recipient allowlist for the asset.
     function repairPolicy(bytes32 expectedPolicyHash, address token, uint256 basePerTx, uint256 stepUpPerTx, uint256 baseDaily, uint256 instantDaily, address[] calldata recipients, uint8 rawBaseRecipientMode) external onlySafe {
-        if (expectedPolicyHash != this.policyHash() || rawBaseRecipientMode > uint8(BaseRecipientMode.AnyNonZero)) revert InvalidRepair();
+        if (expectedPolicyHash != this.policyHash() || rawBaseRecipientMode > uint8(BaseRecipientMode.AnyInstant)) revert InvalidRepair();
         if (recipients.length == 0) revert InvalidRepair();
         for (uint256 i; i < recipients.length; ++i) {
             if (recipients[i] == address(0)) revert InvalidRepair();
@@ -822,7 +812,7 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
             tier = AuthorizationTier.Base;
             state.baseSpent += amount;
         } else {
-            if (!allowedRecipient[token][recipient]) revert RecipientNotAllowed();
+            if (policy.baseRecipientMode != BaseRecipientMode.AnyInstant && !allowedRecipient[token][recipient]) revert RecipientNotAllowed();
             if (amount > policy.stepUpPerTransaction || amount > policy.instantDailyLimit - state.instantSpent) revert TransferExceedsLimit();
             tier = AuthorizationTier.StepUp;
         }
@@ -869,12 +859,17 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
         if (keccak256(data) != keccak256(abi.encodeWithSelector(DELAY_QUEUE_SELECTOR, target, value, innerData, operation))) revert InvalidDelayedAction();
     }
 
+    function _matureRecipient(address token, address recipient) private view returns (bool) {
+        uint256 readyAt = recipientReadyAt[token][recipient];
+        return readyAt != 0 && block.timestamp >= readyAt;
+    }
+
     function _checkQueuedTransfer(address token, address recipient, uint256 amount) private view {
         AssetPolicy memory policy = assetPolicy[token];
         SpendState memory state = spendState[token];
         uint256 window = _currentWindow();
         uint256 spent = state.window == window ? state.instantSpent : 0;
-        if (policy.instantDailyLimit == 0 || amount <= policy.instantDailyLimit - spent || !allowedRecipient[token][recipient]) revert InvalidDelayedAction();
+        if (policy.instantDailyLimit == 0 || amount <= policy.instantDailyLimit - spent || !_matureRecipient(token, recipient)) revert InvalidDelayedAction();
     }
 
     /// @dev Validates a transaction that the configured Delay module is executing.
@@ -893,7 +888,7 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
             return;
         }
         (address token, address recipient, uint256 amount) = _decodeTransfer(to, value, data);
-        if (assetPolicy[token].instantDailyLimit == 0 || !allowedRecipient[token][recipient] || amount == 0) revert InvalidDelayedAction();
+        if (assetPolicy[token].instantDailyLimit == 0 || !_matureRecipient(token, recipient) || amount == 0) revert InvalidDelayedAction();
     }
 
     /// @dev Decodes the two transfer shapes allowed by the MVP.
@@ -990,18 +985,23 @@ contract TieredSpendingGuard4337 is ITransactionGuard, IModuleGuard {
         for (uint256 i; i < output.length; ++i) output[i] = input[i + start];
     }
 
-    /// @dev Internal policy replacement used by delayed repair.
+    /// @dev Shared by initial setup, immediate tightening and delayed repair.
     function _setAssetPolicy(address token, uint256 basePerTransaction, uint256 stepUpPerTransaction, uint256 baseDailyLimit, uint256 instantDailyLimit, address[] calldata recipients, BaseRecipientMode baseRecipientMode) internal {
         if (basePerTransaction == 0 || stepUpPerTransaction == 0 || baseDailyLimit == 0 || instantDailyLimit <= baseDailyLimit || basePerTransaction > baseDailyLimit || stepUpPerTransaction > instantDailyLimit) revert InvalidAssetPolicy();
         assetPolicy[token] = AssetPolicy(basePerTransaction, stepUpPerTransaction, baseDailyLimit, instantDailyLimit, baseRecipientMode);
         if (!configuredToken[token]) { configuredToken[token] = true; configuredTokens.push(token); }
-        address[] storage previousRecipients = policyRecipients[token];
+        address[] memory previousRecipients = policyRecipients[token];
         for (uint256 i; i < previousRecipients.length; ++i) allowedRecipient[token][previousRecipients[i]] = false;
         delete policyRecipients[token];
         for (uint256 i; i < recipients.length; ++i) {
             if (recipients[i] == address(0)) revert InvalidAssetPolicy();
+            if (recipientReadyAt[token][recipients[i]] == 0) recipientReadyAt[token][recipients[i]] = block.timestamp + 1 days;
             allowedRecipient[token][recipients[i]] = true;
             policyRecipients[token].push(recipients[i]);
+        }
+        // Keep uninterrupted approvals. Re-adding a removed address starts a fresh day.
+        for (uint256 i; i < previousRecipients.length; ++i) {
+            if (!allowedRecipient[token][previousRecipients[i]]) delete recipientReadyAt[token][previousRecipients[i]];
         }
     }
 

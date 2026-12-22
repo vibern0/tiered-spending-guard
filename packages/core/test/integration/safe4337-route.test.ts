@@ -7,12 +7,37 @@ import { safeContractSignatures } from "../helpers/safe";
 import { routeFixture, EP, slot, safeArtifact, moduleArtifact, entryPointArtifact } from "../helpers/route-fixture";
 
 describe("Safe 4337 route-only targets", () => {
+  it("keeps continuous approval and resets the clock on removal and re-addition", async () => {
+    const [admin, first, second, asset] = await hre.viem.getWalletClients();
+    const a = first.account.address, b = second.account.address, token = asset.account.address;
+    // Isolate policy storage transitions. The real Safe route is exercised below.
+    const delay = await hre.viem.deployContract("ZodiacDelayV1_1_1", [
+      admin.account.address, admin.account.address, admin.account.address, 120n, 600n,
+    ]);
+    const guard = await hre.viem.deployContract("TieredSpendingGuard4337", [
+      [admin.account.address, a, zeroAddress, delay.address, 86400n, 0n], keccak256("0x"),
+    ]);
+    const ready = (address: Address) => guard.read.recipientReadyAt([token, address]);
+    await guard.write.setAssetPolicy([token, 10n, 30n, 10n, 30n, [a, b], 2]);
+    const original = BigInt(await time.latest()) + 86400n;
+    expect(await ready(a)).to.equal(original);
+    await time.increase(86400);
+    await guard.write.setAssetPolicy([token, 10n, 30n, 10n, 30n, [a], 2]);
+    expect(await ready(a)).to.equal(original);
+    expect(await ready(b)).to.equal(0n);
+    await expect(guard.write.setAssetPolicy([token, 10n, 30n, 10n, 30n, [a, b], 2])).to.be.rejected;
+    await guard.write.repairPolicy([await guard.read.policyHash(), token, 10n, 30n, 10n, 30n, [b, a], 2]);
+    expect(await ready(a)).to.equal(original);
+    expect(await ready(b)).to.equal(BigInt(await time.latest()) + 86400n);
+  });
+
   it("blocks a direct owner transfer to a listed token and accepts the guarded 4337 wrapper", async () => {
     const {
       payer, recipient, client, deploy, credential, primary, secondaryCredential, secondary,
       module, safe, router, delay, guard, token, ownerCall,
     } = await routeFixture();
     const nextDay = async () => time.increaseTo((Math.floor((await time.latest()) / 86400) + 1) * 86400);
+    await time.increase(86400);
     await nextDay();
     const transferData = encodeFunctionData({ abi: token.abi, functionName: "transfer", args: [recipient.account.address, parseEther("1")] });
     try {

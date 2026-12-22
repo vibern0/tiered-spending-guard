@@ -1,5 +1,7 @@
 # Personal Vault: Wallet-Security Research and Product Direction
 
+> **2026-12-18 static-wallet recipient amendment.** New local and Sepolia static-wallet installations allow USDC transfers to any valid external destination on both instant tiers, subject to the existing cumulative X/Y and signer checks. Above remaining Y, the full transfer requires a recipient continuously approved onchain for at least 86,400 seconds before queueing. Recheck eligibility at execution. Delay Z starts separately after approval of the withdrawal. Ordinary Safes and existing deployments retain their prior rules.
+
 > **2026-11-23 local ERC-4337 amendment.** In new static-wallet installations of `TieredSpendingGuard4337`, the projected total instant spend for this token and day must fit X for primary-only approval. Both passkeys may spend up to shared Y. A step-up payment consumes the remaining capacity under X as well as Y. The raw base counter continues to measure transfers actually approved with the primary alone. The ordinary-Safe profile and previously deployed bytecode retain their original policy.
 
 **Status:** Research baseline

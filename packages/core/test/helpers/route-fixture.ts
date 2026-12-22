@@ -197,6 +197,7 @@ export async function routeFixture(
         parseEther("10"),
         parseEther("30"),
         [recipient.account.address],
+        2,
       ],
     }),
   );

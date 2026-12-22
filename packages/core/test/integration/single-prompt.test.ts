@@ -65,7 +65,7 @@ describe("sponsored single-assertion USDC route", () => {
     const destination = f.recipient.account.address;
     const nextDay = async () =>
       time.increaseTo((Math.floor((await time.latest()) / 86400) + 1) * 86400);
-    await nextDay();
+
     const sponsor = async (nonce: bigint, callData: Hex) => {
       const pmHead = concatHex([
         pm.address,
@@ -211,6 +211,30 @@ describe("sponsored single-assertion USDC route", () => {
     };
     const spent = async () =>
       (await f.guard.read.spendState([f.token.address]))[2];
+    const pristine = await takeSnapshot();
+    const otherAddress = bundler.account.address;
+    await bundle([
+      await op(0n, parseEther("1"), false, { recipient: otherAddress }),
+      await op(1n, parseEther("10"), true, { recipient: otherAddress }),
+    ], [true, true]);
+    expect(await f.token.read.balanceOf([otherAddress])).to.equal(parseEther("11"));
+    await pristine.restore();
+    const recipientReady = await f.guard.read.recipientReadyAt([f.token.address, destination]);
+    expect(recipientReady > BigInt(await time.latest()) + 86300n).to.equal(true);
+    await time.increaseTo(recipientReady - 10n);
+    const attempt = await op(0n, parseEther("31"), true, { queue: true });
+    await time.setNextBlockTimestamp(recipientReady - 1n);
+    await bundle([attempt], [false]);
+    expect(await f.delay.read.queueNonce()).to.equal(0n);
+    await time.setNextBlockTimestamp(recipientReady);
+    await bundle([await op(1n, parseEther("31"), true, { queue: true })], [true]);
+    await bundle([await op(2n, parseEther("31"), true, {
+      queue: true, recipient: otherAddress,
+    })], [false]);
+    expect(await f.delay.read.queueNonce()).to.equal(1n);
+    await pristine.restore();
+    await time.increase(86400);
+    await nextDay();
     const first = await op(0n, parseEther("1"), false);
     const second = await op(1n, parseEther("9.1"), true);
     // Each validation precedes both executions. Neither approval may overwrite or carry into the other.

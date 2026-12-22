@@ -30,6 +30,12 @@ No public wallet operation was submitted during this check. The user has authori
 
 On 2026-12-16, Pimlico returned `0x777777777777AeC03fd955926DbF81597e66834C` for an EntryPoint 0.7 Sepolia stub request. At finalized block `0xbc76b6` (`0x704e05ead4112ad3cdbcc42c33c677962fa7d85e09c81af6cd5495b3b88d780a`), the configured RPC, PublicNode and Tenderly agreed on chain ID, block hash and runtime Keccak-256 `0x337b6e1b6c2167c0528c5240c028ead407c673595b2820029b69741b76d98fbc`. The server uses this fixed pair. A stub response does not establish final sponsorship or inclusion.
 
+## December 18 recipient policy release
+
+The original release account `0xaD4D5cd2Ec5beCdB9608baD4c36F0dBe8b2492Bc` deployed only the replacement [TieredSpendingGuard4337](https://sepolia.etherscan.io/address/0x68D005A7dBEF0ed80F1fF3CD23729eBABE0Df157) through Safe CreateCall on chain 11155111. [Transaction receipt](https://sepolia.etherscan.io/tx/0xaa58de31190aee2d7ac3d290fa50e3c8e9c0aea65b4920ace5f84f0b4f57af15) succeeded in block 12364380 (`0xbe55e7ac3c88dff581a6c9704036f3af39c16b73d3e71b20bf95fdc0182484f5`). Gas used was 37,227,866 and the fee was 0.000000763506303794 Sepolia ETH.
+
+The configured RPC, PublicNode and Tenderly agreed on the block hash, receipt success, sender, CreateCall target, zero value and exact unsigned calldata. All 23,488 runtime bytes matched the compiled artifact at that block. Keccak-256 was `0xc5a9ac70cc27bab644714d799421cef39fc9480f62ebd58be5d4bd277bdc92bf`. The running local wallet verified all 16 manifest runtime hashes through its Sepolia RPC route. Existing proxies retain the old guard. New policy testing requires a fresh disposable Safe. No live wallet setup or USDC transfer was performed as part of this deployment.
+
 ## December 18 proxy release
 
 Chain 11155111. The configured RPC, PublicNode and Tenderly agreed on block 12363909 (`0x7e4145039c58ac4a2d3fd9dd681c04c1d190d61ccc798862067346ade15d8f13`), successful receipts, exact transaction inputs and all four runtime hashes. The external release account paid 0.000008495281093954 faucet ETH in total. No wallet account was created by this release.
@@ -41,7 +47,7 @@ Chain 11155111. The configured RPC, PublicNode and Tenderly agreed on block 1236
 | TieredSpendingGuard4337 | `0x4570bEaC640FB419a5b7eEf4822419f2Dd1E4FAc` | [12363908](https://sepolia.etherscan.io/tx/0xfedcf8a18bd5e50a3c6312c59376975710e1b22f10ac45162e5b8f4192d5d87e) |
 | Zodiac Delay fixture | `0x7dc46B89A6E35D2c99A233b79B01Ba82bf32a45c` | [12363909](https://sepolia.etherscan.io/tx/0xbe486db54dc539ebfa2aebf9c76b1bf5e406a6575d62a94a02b0c8a8b5d199f3) |
 
-Reproduce the unsigned CreateCall inputs from the root after core compilation with `node packages/core/scripts/static-wallet/sepolia-release.cjs`. Pass `--manifest` to reproduce just the [runtime pins](../../../../apps/static-wallet/src/server/sepolia-release.json). The shared router hardcodes the standard module, EntryPoint, token and paymaster. Changing one requires a reviewed release. No server deployment endpoint or key exists.
+Generate the current unsigned CreateCall inputs from the root after core compilation with `node packages/core/scripts/static-wallet/sepolia-release.cjs`. Pass `--manifest` to reproduce just the [runtime pins](../../../../apps/static-wallet/src/server/sepolia-release.json). The shared router hardcodes the standard module, EntryPoint, token and paymaster. Changing one requires a reviewed release. No server deployment endpoint or key exists.
 
 ### Read-only Pimlico sizing
 
@@ -73,3 +79,9 @@ All four EntryPoint events showed the expected sender, nonces zero through three
 A second disposable Safe, `0x4663AE3BAc78bcdae418A9433A24c19ACF6F804A`, exposed a transient missing block during creation. Reconciliation now retries an unavailable block or empty event result up to five times while retaining the exact block hash and event checks. The local browser regression injects both a missing receipt block and an empty proxy read.
 
 After refreshing and selecting the appropriate virtual authenticator, Vivaldi completed all three activation stages in sequence. The configured paymaster appeared on all four successful EntryPoint events. The Safe held zero ETH and the wallet verified both guard slots, signer configuration, limits and Delay. See [creation](https://sepolia.etherscan.io/tx/0xe3bff5630fd8d322104de5074a74a3aa66af1a9f384f17950e0ac747a8fb865f), [proxies](https://sepolia.etherscan.io/tx/0x884c659d7c7b7b3e4b9c6c6498136d51a85a21e7d8cec0ea5af3434686d903c0), [preparation](https://sepolia.etherscan.io/tx/0x7af0ad2e43edfd5dcb2e66acbf4df681bf4bd9555dcec00af4ed6699783750b5) and [activation](https://sepolia.etherscan.io/tx/0x761b2f4afb8c1c2e7748eb4cf3f284851cee081bb47f27e2ba9fbe6764c0a989). The isolated browser profile was discarded. Never fund these test addresses.
+
+### Protected USDC pre-signing check
+
+A Sepolia 1 USDC base send reproduced AA23 during unsigned estimation. The all-ones placeholder reverted with `UnsupportedSignatureType()` (`0xcc28719c`). A correctly framed dummy assertion reverted with Safe `GS024`. The current router requires valid signatures before a bundler can simulate the operation, and the digest binds both sponsorship and gas.
+
+With the fixed full-operation budget, both paymaster calls succeeded and EntryPoint returned the operation hash for signing. The sponsor matched the pinned address and total reserved gas was 6,650,001. No passkey signature, broadcast or live transfer receipt was obtained. Signed execution with this budget was tested locally only. Live gas sufficiency and protected transfer acceptance remain manual Sepolia checks.
