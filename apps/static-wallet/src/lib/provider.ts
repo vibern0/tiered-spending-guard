@@ -82,7 +82,8 @@ export class RpcRejection extends Error {
   }
 }
 
-// Safe4337Module catches a failed signer call and reports signature failure.
+// Safe4337Module, including calls through the restricted router, catches a
+// failed signer call and reports signature failure.
 // On Sepolia the placeholder estimated ~299k, while a real assertion needed
 // up to 500k in replay. Reserve headroom before the paymaster binds the gas.
 export function verificationGasForPasskey(

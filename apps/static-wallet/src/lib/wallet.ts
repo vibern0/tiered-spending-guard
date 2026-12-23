@@ -620,7 +620,7 @@ export class Wallet {
       verificationGasLimit: verificationGasForPasskey(
         estimate.verificationGasLimit as bigint,
         m.chainId,
-        !factoryData && !approval && same(signingModule, m.standardModule),
+        !factoryData && !approval,
       ),
       paymasterPostOpGasLimit: op.paymasterPostOpGasLimit,
       paymasterVerificationGasLimit:
