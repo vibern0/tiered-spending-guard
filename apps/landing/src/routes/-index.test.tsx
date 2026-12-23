@@ -24,7 +24,7 @@ describe("retro desktop landing motion", () => {
       screen
         .getAllByRole("link", { name: /Try the testnet/ })[0]
         ?.getAttribute("href"),
-    ).toBe("http://localhost:5173/onboarding");
+    ).toBe("http://localhost:5180/?network=sepolia");
 
     fireEvent.click(screen.getByRole("button", { name: "Resume animations" }));
     expect(page.getAttribute("data-motion-paused")).toBe("false");
