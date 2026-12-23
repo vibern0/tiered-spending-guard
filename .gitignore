@@ -2,9 +2,6 @@ node_modules
 .env
 .sepolia-local/
 .worktrees/
-apps/backend/.data/
-apps/backend/*.local.json
-
 # Hardhat files
 /cache
 /artifacts
