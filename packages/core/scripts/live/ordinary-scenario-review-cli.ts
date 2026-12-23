@@ -5,12 +5,12 @@ import { createPublicClient, http, keccak256, parseAbi, type Address, type Hex }
 import { sepolia } from "viem/chains";
 import { resolveVerifiedDeploymentInfrastructure } from "@tiered-spending-guard/sdk/config/deployments";
 import { deriveComponentAddresses } from "@tiered-spending-guard/sdk/topology/addressing";
-import { buildVaultPlan, deriveVaultSafeProxyAddress, verifyVaultPrerequisites } from "@tiered-spending-guard/sdk/topology/build";
+import { buildVaultPlan, deriveVaultSafeProxyAddress, planHash, verifyVaultPrerequisites } from "@tiered-spending-guard/sdk/topology/build";
 import { passkeySignerBindingHash, verifyPasskeySignerComponent } from "@tiered-spending-guard/sdk/topology/evidence";
 import { resolveReviewedVaultArtifacts } from "@tiered-spending-guard/sdk/topology/reviewed-artifacts";
 import { sha256 } from "../plan-deployment";
-import { buildOrdinaryReviewPolicyDraft, ORDINARY_REVIEW_SIGNER_SOURCE, readOrdinaryReviewConfig } from "./ordinary-review-profile";
-import { bindSafeCreationPrerequisitePackage, createPinnedSafeReviewClient } from "./safe-creation-adapter";
+import { buildOrdinaryReviewPolicyDraft, ORDINARY_REVIEW_SIGNER_SOURCE, readOrdinaryReviewConfig, validatePublicPasskeyBinding } from "./ordinary-review-profile";
+import { createPinnedSafeReviewClient } from "./safe-creation-adapter";
 import {
   collectOrdinaryScenarioReview,
   verifyOrdinaryScenarioTopology,
@@ -21,8 +21,9 @@ import {
   type OrdinaryScenarioReviewResult,
 } from "./ordinary-scenario-review";
 
-const PACKAGE_HASH = "0x8e1139e816a322db4611fe35eb62f4f93a33bacec039a1e2a6c63166af4208b3" as Hex;
 const STARTING_NONCE = 673n;
+const PASSKEY_FACTORY = "0xF7488fFbe67327ac9f37D5F722d83Fc900852Fbf" as Address;
+const PASSKEY_SIGNER_ABI = parseAbi(["function getConfiguration() view returns (uint256 x,uint256 y,uint176 verifiers)"]);
 const SAFE_ABI = parseAbi(["function nonce() view returns (uint256)"]);
 const DELAY_ABI = parseAbi(["function txNonce() view returns (uint256)", "function queueNonce() view returns (uint256)"]);
 const GUARD_ABI = parseAbi(["function spendState(address) view returns (uint256,uint256,uint256)"]);
@@ -105,19 +106,20 @@ export function createScenarioClient(client: ReturnType<typeof createPublicClien
 }
 
 export async function reconstructReviewedPlan(repository: string, client: ReturnType<typeof createPublicClient>) {
-  const packageDirectory = join(repository, ".superpowers/sdd/2026-10-19-native-safe-4337/task-0-package-2026-10-24-nonce-673");
   const config = readOrdinaryReviewConfig(join(repository, "packages/core/config/sepolia.ordinary-review.json"));
-  const bindings = json<{ formatVersion: 1; factory: Address; verifiers: string; primary: { address: Address; x: string; y: string }; secondary: { address: Address; x: string; y: string } }>(join(repository, ".superpowers/sdd/2026-10-19-native-safe-4337/safe-creation-2026-10-27/public-passkey-bindings.json"));
-  const decoded = json<{ estimates: { runtimeChecks: readonly { name: string; bindingHash?: Hex }[] } }>(join(packageDirectory, "decoded-review.json"));
-  const manifest = json<{ snapshotBlockNumber: string }>(join(packageDirectory, "public-manifest.json"));
-  const primaryHash = decoded.estimates.runtimeChecks.find((entry) => entry.name === "primaryPasskey")?.bindingHash;
-  const secondaryHash = decoded.estimates.runtimeChecks.find((entry) => entry.name === "safeContractSecondary")?.bindingHash;
-  if (bindings.formatVersion !== 1 || !primaryHash || !secondaryHash || !same(bindings.primary.address, config.primaryPasskey) || !same(bindings.secondary.address, config.safeContractSecondary)) throw new Error("public signer bindings do not match the frozen review package");
-  const verifier = decimal(bindings.verifiers, "public verifier bitmap");
-  const primaryBinding = { x: decimal(bindings.primary.x, "primary x"), y: decimal(bindings.primary.y, "primary y"), verifiers: verifier };
-  const secondaryBinding = { x: decimal(bindings.secondary.x, "secondary x"), y: decimal(bindings.secondary.y, "secondary y"), verifiers: verifier };
-  if (!same(passkeySignerBindingHash({ factory: bindings.factory, ...primaryBinding }), primaryHash) || !same(passkeySignerBindingHash({ factory: bindings.factory, ...secondaryBinding }), secondaryHash)) throw new Error("public signer coordinates do not match frozen binding hashes");
-  const historical = createPinnedSafeReviewClient(client as never, decimal(manifest.snapshotBlockNumber, "historical block"));
+  const baseline = json<OrdinaryBaselineProof>(join(repository, "packages/core/docs/evidence/2026-10-27-ordinary-safe-baseline.json"));
+  const firstPrerequisite = baseline.transactions.find((transaction) => transaction.id === "vault-setup-helper");
+  if (!firstPrerequisite || baseline.planHash !== "0x95ef22995ba9c1527d4c12463663aca0b07d092676df12cea4064476a89855cb") throw new Error("ordinary baseline does not identify the approved nonce-673 plan");
+  const historical = createPinnedSafeReviewClient(client as never, decimal(firstPrerequisite.blockNumber, "canonical prerequisite block") - 1n);
+  const readBinding = async (address: Address) => {
+    const [x, y, verifiers] = await historical.readContract({ address, abi: PASSKEY_SIGNER_ABI, functionName: "getConfiguration" }) as readonly [bigint, bigint, bigint];
+    const predicted = await historical.readContract({ address: PASSKEY_FACTORY, abi: FACTORY_ABI, functionName: "getSigner", args: [x, y, verifiers] }) as Address;
+    return validatePublicPasskeyBinding({ address, x, y, verifiers, predictedAddress: predicted });
+  };
+  const [primaryBinding, secondaryBinding] = await Promise.all([readBinding(config.primaryPasskey), readBinding(config.safeContractSecondary)]);
+  const bindings = Object.freeze({ factory: PASSKEY_FACTORY, primary: { address: primaryBinding.address, x: primaryBinding.x, y: primaryBinding.y }, secondary: { address: secondaryBinding.address, x: secondaryBinding.x, y: secondaryBinding.y } });
+  const primaryHash = passkeySignerBindingHash({ factory: bindings.factory, ...primaryBinding });
+  const secondaryHash = passkeySignerBindingHash({ factory: bindings.factory, ...secondaryBinding });
   const [primaryRuntime, secondaryRuntime] = await Promise.all([historical.getBytecode({ address: config.primaryPasskey }), historical.getBytecode({ address: config.safeContractSecondary })]);
   if (!primaryRuntime || !secondaryRuntime) throw new Error("historical signer runtime is unavailable");
   const deployments = await resolveVerifiedDeploymentInfrastructure(historical, { chainId: sepolia.id, deployer: config.funder, expectedDeployerNonce: STARTING_NONCE, passkeySigner: { address: config.primaryPasskey, runtimeCodeHash: keccak256(primaryRuntime), bindingHash: primaryHash, source: ORDINARY_REVIEW_SIGNER_SOURCE, binding: primaryBinding } });
@@ -129,7 +131,7 @@ export async function reconstructReviewedPlan(repository: string, client: Return
   const artifacts = await resolveReviewedVaultArtifacts({ client: historical, deployments, safe, primaryPasskey: config.primaryPasskey, ecdsaSecondary: config.ecdsaSecondary, delay: components.delay, maintenance: components.maintenance, periodAnchor: config.periodAnchor, cooldownSeconds: 120n, expirationSeconds: 600n });
   const policy = { ...draft, safe };
   const plan = buildVaultPlan({ policy, deployer: config.funder, startingNonce: STARTING_NONCE, safeProxySaltNonce: config.safeProxySaltNonce, artifacts, deployments });
-  bindSafeCreationPrerequisitePackage(plan, packageDirectory, PACKAGE_HASH);
+  if (!same(plan.safeProxyDeployment.expectedCreatedAddress, baseline.safe) || !same(planHash(plan), baseline.planHash)) throw new Error(`rebuilt ordinary plan mismatch: safe ${plan.safeProxyDeployment.expectedCreatedAddress}, hash ${planHash(plan)}; baseline requires ${baseline.safe}/${baseline.planHash}`);
   return { config, bindings, primaryBinding, secondaryBinding, plan, policy, components };
 }
 

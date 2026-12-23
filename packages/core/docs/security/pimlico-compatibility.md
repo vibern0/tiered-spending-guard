@@ -4,11 +4,13 @@
 **Verdict:** `blocked`
 **Scope:** Task 1 read-only investigation and disposition. No ERC-4337 implementation, dependency installation, contract probe, bundler run, or live transaction.
 
-The prior ordinary-Safe live gate is open. Task 1 Step 1 therefore permits investigation/report only. The stock candidate also has concrete source-level conflicts with the accepted topology and message policy. Documentation completeness is not compatibility evidence. Tasks 2–10 remain gated; `apps/backend` remains the required browser write boundary.
+The prior ordinary-Safe live gate is open. Task 1 Step 1 therefore permits investigation/report only. The stock candidate also has concrete source-level conflicts with the accepted topology and message policy. Documentation completeness is not compatibility evidence. Tasks 2–10 remain gated; the retired ordinary browser path grants no write authority to a native replacement.
 
 **2026-10-17 follow-up:** The [native one-Safe design proposal](../superpowers/specs/2026-10-17-native-safe-4337-design.md) selects a restricted handler, locked bootstrap followed by execution-phase activation, contract-only secondary and manual ready Delay transport. It replaces the stock-module approach as a research candidate. It does not change this report's blocked verdict or supply the missing native-profile gas, trace, sponsorship, inclusion or live evidence.
 
-**2026-10-19 disposition:** The native design is the approved implementation scope once the ordinary-Safe live gate passes. It supersedes this report's hypothetical stock-module nesting and funder-deposit resolution path; the source findings explaining why the stock candidate was rejected remain evidence. Only the named restricted handler/bootstrap/anchors, contract-only secondary, restricted nonzero fallback, sponsored gas, and delayed handler/profile maintenance are in scope. `apps/backend` remains the browser write boundary until replacement evidence is complete.
+**2026-10-19 disposition:** The native design is the approved implementation scope once the ordinary-Safe live gate passes. It supersedes this report's hypothetical stock-module nesting and funder-deposit resolution path; the source findings explaining why the stock candidate was rejected remain evidence. Only the named restricted handler/bootstrap/anchors, contract-only secondary, restricted nonzero fallback, sponsored gas, and delayed handler/profile maintenance are in scope. The former backend boundary was retired on 2026-12-23; any replacement needs its own review and evidence.
+
+**2026-11-19 follow-up:** [Standard Safe4337Module on Safe 1.5: X/Y/Z research](../research/2026-11-19-standard-safe4337-xyz-research.md) adds a local real-passkey compatibility probe. It confirms the Safe 1.5 legacy signature overload and standard-module signature validation, while reproducing current guard rejection and the arbitrary-message bypass of guard hooks. It does not revise the approved native scope or close this report's broader security and live gates.
 
 ## Prior evidence audit
 

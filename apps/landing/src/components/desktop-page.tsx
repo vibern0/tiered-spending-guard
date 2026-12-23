@@ -27,7 +27,7 @@ import { DecryptText } from "./decrypt-text";
 import { startDesktopMotion } from "../lib/desktop-motion";
 
 const sourceUrl = "https://github.com/vibern0/tiered-spending-guard";
-const walletUrl = `${(import.meta.env["VITE_APP_ORIGIN"] || "http://localhost:5173").replace(/\/$/, "")}/onboarding`;
+const walletUrl = `${(import.meta.env["VITE_APP_ORIGIN"] || "http://localhost:5180").replace(/\/$/, "")}/?network=sepolia`;
 
 function WindowFrame({
   title,

@@ -6,7 +6,16 @@ import { deriveComponentAddresses } from "@tiered-spending-guard/sdk/topology/ad
 import type { VaultDeploymentPlan } from "@tiered-spending-guard/sdk/topology/build";
 
 const ZERO = "0x0000000000000000000000000000000000000000" as Address;
-export const ORDINARY_REVIEW_SIGNER_SOURCE = "approved local automated credential";
+export const ORDINARY_REVIEW_SIGNER_SOURCE = "public onchain Safe WebAuthn signer configuration verified by official factory";
+
+export type PublicPasskeyBinding = Readonly<{ address: Address; x: bigint; y: bigint; verifiers: bigint }>;
+
+/** Validates public immutable signer metadata read through the official Safe signer factory. */
+export function validatePublicPasskeyBinding(input: Readonly<{ address: Address; x: bigint; y: bigint; verifiers: bigint; predictedAddress: Address }>): PublicPasskeyBinding {
+  if (input.x <= 0n || input.y <= 0n || input.verifiers <= 0n) throw new Error("onchain passkey configuration is invalid");
+  if (!same(input.address, input.predictedAddress)) throw new Error("onchain passkey configuration does not resolve to the configured signer");
+  return Object.freeze({ address: getAddress(input.address), x: input.x, y: input.y, verifiers: input.verifiers });
+}
 
 export type OrdinaryReviewConfig = Readonly<{
   formatVersion: 1;
@@ -83,8 +92,8 @@ export function buildOrdinaryReviewPolicyDraft(config: OrdinaryReviewConfig, sta
     cooldownSeconds: 120,
     expirationSeconds: 600,
     assets: Object.freeze([
-      Object.freeze({ token: ZERO, basePerTransaction: 10_000_000_000_000n, stepUpPerTransaction: 30_000_000_000_000n, baseDailyLimit: 10_000_000_000_000n, instantDailyLimit: 30_000_000_000_000n, recipients: Object.freeze([config.recipient]) }),
-      Object.freeze({ token: config.erc20, basePerTransaction: 10_000_000n, stepUpPerTransaction: 30_000_000n, baseDailyLimit: 10_000_000n, instantDailyLimit: 30_000_000n, recipients: Object.freeze([config.recipient]) }),
+      Object.freeze({ token: ZERO, basePerTransaction: 10_000_000_000_000n, stepUpPerTransaction: 30_000_000_000_000n, baseDailyLimit: 10_000_000_000_000n, instantDailyLimit: 30_000_000_000_000n, baseRecipientMode: "allowlisted" as const, recipients: Object.freeze([config.recipient]) }),
+      Object.freeze({ token: config.erc20, basePerTransaction: 10_000_000n, stepUpPerTransaction: 30_000_000n, baseDailyLimit: 10_000_000n, instantDailyLimit: 30_000_000n, baseRecipientMode: "allowlisted" as const, recipients: Object.freeze([config.recipient]) }),
     ]),
   });
 }

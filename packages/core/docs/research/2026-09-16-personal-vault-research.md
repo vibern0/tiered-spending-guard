@@ -1,5 +1,11 @@
 # Personal Vault: Wallet-Security Research and Product Direction
 
+> **2026-12-23 ordinary browser flow retirement.** `apps/app` and `apps/backend` were removed. The ordinary-Safe CLI, contracts, SDK research code, historical evidence, and open live/alert/audit gates remain. The isolated `apps/static-wallet` Sepolia model test retains its allowlisted Next.js server boundary; it does not close ordinary-Safe or native gates. A future ordinary or native browser flow requires its own reviewed write boundary. Historical references to the retired backend below describe the prior design.
+
+> **2026-12-18 static-wallet recipient amendment.** New local and Sepolia static-wallet installations allow USDC transfers to any valid external destination on both instant tiers, subject to the existing cumulative X/Y and signer checks. Above remaining Y, the full transfer requires a recipient continuously approved onchain for at least 86,400 seconds before queueing. Recheck eligibility at execution. Delay Z starts separately after approval of the withdrawal. Ordinary Safes and existing deployments retain their prior rules.
+
+> **2026-11-23 local ERC-4337 amendment.** In new static-wallet installations of `TieredSpendingGuard4337`, the projected total instant spend for this token and day must fit X for primary-only approval. Both passkeys may spend up to shared Y. A step-up payment consumes the remaining capacity under X as well as Y. The raw base counter continues to measure transfers actually approved with the primary alone. The ordinary-Safe profile and previously deployed bytecode retain their original policy.
+
 **Status:** Research baseline
 **Date:** 2026-09-16
 **Repository:** `tiered-spending-guard`
@@ -8,7 +14,7 @@
 
 The approved [native Safe design](../superpowers/specs/2026-10-17-native-safe-4337-design.md) replaces the stock Safe4337Module, nested owner-call wrapper, and funder-paid EntryPoint-deposit direction. The selected candidate keeps one asset-holding Safe, an ordinary guarded Safe transaction as the policy-bearing inner action, Delay as the only enabled module, and sponsored gas. It adds only a selector-restricted fallback handler, locked bootstrap factory/helper, and inert creation-code anchors. The locked shared passkey owner must transition during the exact nonce-0 activation to the same public key's credential-specific signer. The active profile has one primary owner and one guard-only contract/passkey secondary; the ECDSA secondary is absent and disabled.
 
-The nonzero fallback is allowed only with exact handler/runtime/profile identity, authenticated EntryPoint caller suffixes, canonical ABI, approved nonzero paymaster, zero missing-account funds, and denial of both ERC-1271 message selectors and unknown calls. Handler or sponsor-profile changes are delayed maintenance actions. Ordinary Safe Sepolia receipts, the X/Y/Z/cancel/expiry/repair matrix, and independent alerts remain a prerequisite; local tests and an unsigned package do not pass that gate. `apps/backend` remains required until a native replacement is independently evidenced.
+The nonzero fallback is allowed only with exact handler/runtime/profile identity, authenticated EntryPoint caller suffixes, canonical ABI, approved nonzero paymaster, zero missing-account funds, and denial of both ERC-1271 message selectors and unknown calls. Handler or sponsor-profile changes are delayed maintenance actions. Ordinary Safe Sepolia receipts, the X/Y/Z/cancel/expiry/repair matrix, and independent alerts remain a prerequisite; local tests and an unsigned package do not pass that gate. The ordinary browser path was later retired; a future native browser flow still requires a separately reviewed write boundary.
 
 ## 2026-10-09 supersession: primary owner, guard-only secondaries
 

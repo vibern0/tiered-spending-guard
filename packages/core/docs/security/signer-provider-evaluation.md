@@ -24,7 +24,7 @@ Future research: authenticate account/key associations against an independently 
 
 The approved native candidate uses contract passkeys only: the primary is the sole active Safe owner and the distinct secondary is guard-only. No ECDSA secondary, dummy EOA, user EOA, application relay/deployment key, WalletConnect path, or alternate custody account is allowed. During locked bootstrap only, Safe's shared WebAuthn signer may own the Safe for the committed primary key; exact nonce-0 activation must replace it with the same key's credential-specific signer. The restricted fallback handler validates the outer EntryPoint 0.8 user-operation signature but exposes no general execute or ERC-1271 message API. Provider and sponsor acceptance remain unproven until real quotes, validation traces, inclusion receipts, browser requests, and bounded-policy tests exist.
 
-This amendment supersedes the stock Safe4337Module and nested owner-call transport described in older notes. The ordinary Safe live gate and `apps/backend` remain in force until their documented replacement gates pass.
+This amendment supersedes the stock Safe4337Module and nested owner-call transport described in older notes. The ordinary Safe live gate remains open. The ordinary browser/backend path was later retired; a future native browser flow needs a separately reviewed write boundary.
 
 ## 2026-10-09 active design
 

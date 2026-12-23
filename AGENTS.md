@@ -2,6 +2,10 @@
 
 This repository explores a personal self-custody vault with bounded instant spending and cancellable delayed withdrawals. Treat it as security research and a testnet prototype until an independent review and professional audit say otherwise.
 
+## 2026-12-23 ordinary browser flow retirement
+
+`apps/app` and `apps/backend` were removed. The ordinary-Safe CLI, contracts, SDK research code, historical evidence, and incomplete live/alert/audit gates remain. Do not treat the static wallet's Sepolia execution as completion of those gates. `apps/static-wallet` is the only browser wallet and its allowlisted Next.js routes are its write boundary. Any future ordinary-Safe or native browser flow needs a separately reviewed write boundary before it can submit transactions.
+
 ## Required reading
 
 Read these documents in order before changing architecture, contracts, transaction encoding, signers, or dependencies:
@@ -17,7 +21,17 @@ The research document defines the intended security properties and scope. The im
 
 The approved native design permits only the named restricted fallback handler, locked bootstrap factory/helper, and immutable artifact anchors. It permits an initialization-only shared signer followed by a same-key credential-specific owner swap, a contract-only secondary profile with no ECDSA placeholder, and a nonzero fallback only when its exact handler identity, caller suffix, selector, sponsor, and sealed phase are verified. Handler/profile replacement is a separately enumerated delayed maintenance action. This amendment supersedes the older stock-module, nested `execTransaction`, and funder-paid EntryPoint-deposit Phase Two design. It does not authorize implementation until the ordinary-Safe Sepolia receipt, X/Y/Z/cancel/expiry/repair, and independent-alert gate is complete.
 
-Keep `apps/backend` as the browser write boundary until the native replacement passes its own provider, browser, monitoring, and live gates. The native profile must not add an enabled account-abstraction module, generic message validation, a user EOA, an application relay/deployment key, a hidden sponsor proxy, or vault-funded gas.
+The retired ordinary browser flow grants no write authority to the native profile. The native profile must not add an enabled account-abstraction module, generic message validation, a user EOA, an application relay/deployment key, a hidden sponsor proxy, or vault-funded gas.
+
+## Static-wallet Sepolia model-test exception (authorized 2026-11-27; updated 2026-12-16)
+
+The user explicitly authorizes `apps/static-wallet` to exercise its separate EntryPoint 0.7 route on Ethereum Sepolia. For this testnet-only flow, permit the already implemented per-Safe `Safe4337RestrictedRouter` as fallback and enabled module beside Delay, plus `TieredSpendingGuard4337` in both Safe guard slots. This is a scoped exception to the native topology above; it does not amend or complete the native implementation gate.
+
+Use a fresh, empty, disposable Safe created for this experiment. Use only faucet Sepolia ETH and Circle Sepolia USDC. Never reuse the existing ordinary Safe, a funded wallet, or a mainnet credential/account record. The static wallet's Next.js server routes may forward only the configured Sepolia RPC and allowlisted EntryPoint/bundler/paymaster methods; they must not sign, own a user EOA, deploy from an app key, or accept vault-funded gas. Keep provider credentials and journals outside the repository, in server environment configuration. Playwright remains local-only; the user tests Sepolia manually.
+
+This exception permits model testing before the ordinary-Safe live evidence gate is complete; it is not evidence that closes that gate and does not authorize mainnet or production use. Record known limitations as testnet-only. Any known defect that breaks transaction binding, X/Y limits, Delay Z, cancellation, or allows an unlisted spend path blocks a public write until corrected. Other hardening and recovery gaps must be fixed before broader use, and independent review/audit remain required before any production claim.
+
+For this isolated static-wallet flow, the Next.js Node.js server routes in `apps/static-wallet` are the browser's write boundary for strictly allowlisted Sepolia UserOperation RPC forwarding. This replaces the earlier separate loopback gateway process requirement. The wallet may run locally in development or on a server host; provider credentials remain server-only. The routes may not be reused by a future ordinary or native wallet profile.
 
 ## Historical code
 
@@ -60,7 +74,7 @@ Preserve the prototype under `legacy/` when executing the plan. Do not deploy it
 - Use test-driven development for policy, encoding, topology, queue, signer, and monitoring behavior.
 - Every new execution path requires a corresponding update to `packages/core/docs/security/call-graph.md` and adversarial tests.
 - Every security dependency change requires an update to `packages/core/docs/security/dependency-review.md`.
-- `apps/backend` is the required loopback write boundary for browser provisioning and Safe submissions; keep `BACKEND_*` secrets/config outside the repository and use `VITE_BACKEND_ORIGIN` in the browser.
+- Keep static-wallet provider secrets outside the repository and restrict its Next.js routes to the documented Sepolia RPC methods. Future browser flows require their own reviewed write boundary.
 - Keep private keys, passkey material, Burner PINs, RPC secrets, and provider credentials out of the repository and logs.
 - Generated deployment plans must be unsigned and reproducible before human review.
 - Prefer read-only verification scripts that fail closed on missing or inconsistent RPC data.
