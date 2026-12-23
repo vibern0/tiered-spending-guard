@@ -42,6 +42,7 @@ before(async () => {
     cwd: walletRoot,
     env: {
       ...process.env,
+      STATIC_WALLET_TEST_BUILD: "1",
       STATIC_WALLET_SEPOLIA_RPC_URL: `http://127.0.0.1:${rpcPort}/rpc?token=${providerKey}`,
       STATIC_WALLET_SEPOLIA_BUNDLER_URL: `http://127.0.0.1:${bundlerPort}/rpc?token=${providerKey}`,
       STATIC_WALLET_SEPOLIA_SPONSORSHIP_POLICY_ID: policyId,

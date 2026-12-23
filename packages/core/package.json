@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "hardhat clean && hardhat compile",
-    "test": "hardhat test",
+    "test": "hardhat test test/integration/*.test.ts test/integration/static-wallet-proxies.test.cjs test/unit/security/ordinary-review-profile.test.ts test/unit/topology/*.test.ts && tsx --test test/unit/security/static-wallet-*.test.ts && node --test test/integration/static-wallet-sepolia-server.test.cjs",
     "test:unit": "node -e \"const fs=require('fs'),cp=require('child_process');const root='test/unit';const files=process.argv.slice(1);const walk=d=>{if(!fs.existsSync(d))return;for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=d+'/'+e.name;if(e.isDirectory())walk(p);else if(/\\.(ts|js)$/.test(e.name))files.push(p)}};if(!files.length)walk(root);if(files.length)cp.execFileSync('npx',['hardhat','test',...files],{stdio:'inherit'});else console.log('matching test/unit files not present; skipped until a later task adds them')\" --",
     "test:integration": "node -e \"const fs=require('fs'),cp=require('child_process');const root='test/integration';const files=[];const walk=d=>{if(!fs.existsSync(d))return;for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=d+'/'+e.name;if(e.isDirectory())walk(p);else if(/\\.(ts|js)$/.test(e.name))files.push(p)}};walk(root);if(files.length)cp.execFileSync('npx',['hardhat','test',...files,...process.argv.slice(1)],{stdio:'inherit'});else console.log('matching test/integration files not present; skipped until a later task adds them')\" --",
     "test:static-wallet-sepolia-server": "node --test test/integration/static-wallet-sepolia-server.test.cjs",

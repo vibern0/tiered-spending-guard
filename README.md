@@ -25,7 +25,7 @@ pnpm landing:test
 pnpm wallet:test
 ```
 
-`wallet:test` starts its own disposable chain and Next.js development server. Stop another static-wallet Next.js dev server before running it because both use the same `.next` directory.
+`wallet:test` starts its own disposable chain and Next.js development server in `.next-test`, separate from a running wallet in `.next`.
 
 For manual Sepolia testing, follow the [static wallet guide](apps/static-wallet/README.md#manual-sepolia-test). Use a fresh, empty Safe, faucet Sepolia ETH, and Circle Sepolia USDC. Keep provider credentials outside the repository. The user performs live passkey submissions.
 

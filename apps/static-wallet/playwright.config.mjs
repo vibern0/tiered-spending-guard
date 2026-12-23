@@ -23,6 +23,7 @@ export default defineConfig({
       HARDHAT_NETWORK: "hardhat",
       STATIC_WALLET_UI_PORT: String(uiPort),
       STATIC_WALLET_RPC_PORT: String(rpcPort),
+      STATIC_WALLET_TEST_BUILD: "1",
     },
     url: baseURL + "/local.json",
     reuseExistingServer: false,

@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.next-test/
 dist/
 src/lib/artifacts.json
 public/local.json*
