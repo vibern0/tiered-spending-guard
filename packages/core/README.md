@@ -1,6 +1,6 @@
 # Core: contracts and operating tools
 
-This package owns the contracts and the tools used to build, verify, rehearse, and operate them. Reusable TypeScript lives in [`../sdk`](../sdk/README.md); the browser's write boundary remains [`apps/backend`](../../apps/backend/README.md).
+This package owns the contracts and the tools used to build, verify, rehearse, and operate them. Reusable TypeScript lives in [`../sdk`](../sdk/README.md). The static wallet's browser write boundary is its allowlisted Next.js Sepolia routes. The ordinary browser app and backend were retired; ordinary CLI tools remain research workflows.
 
 This is security research and a testnet prototype. The package move does not complete the live Sepolia, independent-alert, independent-review, or audit gates.
 
@@ -36,7 +36,7 @@ pnpm core:coverage
 pnpm core:slither
 ```
 
-Build core before starting the backend. Compilation generates the SDK's public contract/configuration resources; it copies the exact authoritative bytes, records input/resource hashes, and publishes only a complete set. Normal clean/failed builds invalidate consumable output. Do not rebuild/clean core while a backend process is using these local development files. A build can temporarily make resources unavailable; the SDK fails closed.
+Build core before using SDK commands that read generated resources. Compilation generates the SDK's public contract/configuration resources; it copies the exact authoritative bytes, records input/resource hashes, and publishes only a complete set. Normal clean/failed builds invalidate consumable output. A build can temporarily make resources unavailable; the SDK fails closed.
 
 Coverage keeps the reviewed pre-instrumentation SDK output and existing reviewed-artifact snapshot behavior. Coverage cannot publish instrumented artifacts into the SDK. After coverage, run `pnpm core:build` before using normal build freshness checks again.
 

@@ -1,8 +1,12 @@
 # Security-core call graph
 
+## 2026-12-23 browser flow retirement
+
+`apps/app` and `apps/backend` are removed. Their ordinary-Safe browser graph below is historical; no ordinary-Safe browser submission path remains. Ordinary CLI tools and contracts retain their existing gates. The static wallet remains a separate testnet model with allowlisted Next.js Sepolia RPC forwarding. Its successful transactions do not complete the ordinary-Safe live/alert/audit gates or authorize a native browser flow.
+
 ## 2026-11-20 local installable Safe 4337 research profile
 
-This is a separate research path from the active ordinary-Safe vault and the 2026-10-19 native amendment. The user explicitly authorized this static-wallet route on Sepolia for a fresh, disposable Safe and faucet assets only. It does not replace `apps/backend`, authorize mainnet/production, or complete the ordinary-Safe live/alert gates. The original `TieredSpendingGuard` and its pinned maintenance runtime remain unchanged; this path uses `TieredSpendingGuard4337`.
+This is a separate research path from the ordinary-Safe vault and the 2026-10-19 native amendment. The user explicitly authorized this static-wallet route on Sepolia for a fresh, disposable Safe and faucet assets only. It does not authorize mainnet/production or complete the ordinary-Safe live/alert gates. The original `TieredSpendingGuard` and its pinned maintenance runtime remain unchanged; this path uses `TieredSpendingGuard4337`.
 
 An eligible Safe 1.5 with one passkey owner and the exact pinned standard Safe4337Module as its sole enabled module may execute one signed MultiSendCallOnly installation: disable the stock module, enable a per-Safe `Safe4337RestrictedRouter` and Delay, replace the stock fallback with the router, then set the same variant guard in both Safe guard slots. The guard constructor pins the exact per-Safe router runtime hash, and its Safe-only configuration rejects another router implementation. The unsigned builder is `packages/sdk/src/topology/safe4337-route-install.ts`. Its read-only verifier checks the before/after Safe version, sole owner, threshold, exact Safe modules, fallback/guard slots, router and EntryPoint bindings, guard Safe/passkey/Delay/router-code binding, Delay Safe binding, the pinned MultiSendCallOnly runtime hash, and caller-supplied reviewed runtime hashes. It checks that the Safe is enabled upstream on Delay; the local Delay fixture does not expose upstream enumeration. The verifier does **not** prove token allowance absence, all guard asset policy, provenance of the caller-supplied hash anchors, or a same-block snapshot. These require separate review before any real adoption.
 

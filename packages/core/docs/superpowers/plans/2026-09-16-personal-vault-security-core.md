@@ -1,5 +1,7 @@
 # Single-Safe Tiered Spending Security Core Implementation Plan
 
+> **2026-12-23 ordinary browser flow retirement:** `apps/app` and `apps/backend` were removed. The ordinary-Safe CLI, contracts, SDK research code, historical evidence, and open live/alert/audit gates remain. The separate static wallet keeps its allowlisted Next.js Sepolia write boundary and does not complete those gates. Prior backend instructions below are historical; any future ordinary or native browser write flow needs separate review.
+
 - [x] Static wallet Sepolia read optimization. Cache pinned code and EntryPoint support per wallet, aggregate live reads, recheck the signed operation hash before broadcast and test cache invalidation and mismatches. Live passkey submissions remain manual.
 
 > **2026-12-18 static-wallet recipient amendment.** New local and Sepolia static-wallet installations allow USDC transfers to any valid external destination on both instant tiers, subject to the existing cumulative X/Y and signer checks. Above remaining Y, the full transfer requires a recipient continuously approved onchain for at least 86,400 seconds before queueing. Recheck eligibility at execution. Delay Z starts separately after approval of the withdrawal. Ordinary Safes and existing deployments retain their prior rules.

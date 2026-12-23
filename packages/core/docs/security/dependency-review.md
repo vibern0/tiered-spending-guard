@@ -1,5 +1,9 @@
 # Security dependency review
 
+## 2026-12-23 ordinary browser flow retirement
+
+`apps/app` and `apps/backend` were removed from the workspace. Their importer blocks were removed from the active `pnpm-lock.yaml`; retained package snapshots preserve existing peer resolutions for the remaining workspaces. Core, SDK, static-wallet, and landing dependency versions remain pinned; no contract artifact, signer library, runtime bytecode anchor, or deployed address changed. Historical dependency entries below describe prior snapshots. The static wallet already imports three SDK encoding subpaths; this removal adds no SDK capability or browser write authority.
+
 ## Static wallet Sepolia read aggregation
 
 The pinned viem 2.56.7 Sepolia chain config names Multicall3 at `0xca11bde05977b3631167028862be2a173976ca11` from block 751532. The [upstream project](https://github.com/mds1/multicall3#readme) reports no audit. The runtime extracted from its published signed deployment transaction and the Sepolia eth_getCode response both hash to `0xd5c15df687b16f2ff992fc8d767b4216323184a2bbc6ee2f9c398c318e770891`. Enforce that pin on preview and preflight. Use aggregate3 only for caller-independent reads via eth_call. Never approve, fund, enable or delegate to the aggregator. No dependency or lockfile change. Sepolia research only.
