@@ -12,35 +12,13 @@ export default function SendPage() {
   const enabled = state === "enabled" || state === "preview";
   const active = enabled && !busy && !record?.pending;
   const { snapshot, problem } = useSpending(wallet, record, active);
-  const heading = <h1>Send USDC</h1>;
-
-  if (state === "ordinary") {
-    return (
-      <>
-        {heading}
-        <p>
-          <Link href="/settings">Enable protected USDC transfers in Settings</Link> before sending.
-        </p>
-      </>
-    );
-  }
-
-  if (!record || !enabled) {
-    return (
-      <>
-        {heading}
-        <p>
-          Protected USDC transfers are unavailable. <Link href="/">Go to wallet overview</Link>
-        </p>
-      </>
-    );
-  }
+  if (!record || !enabled) return <SendUnavailable ordinary={state === "ordinary"} />;
 
   const defaultRecipient = record.recipients?.[0] ?? wallet?.manifest.recipient ?? "";
 
   return (
     <>
-      {heading}
+      <h1>Send USDC</h1>
       {snapshot && <DailyUsage snapshot={snapshot} />}
       {active && !snapshot && (
         <p role="status">{problem || "Reading daily usage and withdrawals…"}</p>
@@ -59,6 +37,23 @@ export default function SendPage() {
           cancel={cancelWithdrawal}
           execute={executeWithdrawal}
         />
+      )}
+    </>
+  );
+}
+
+function SendUnavailable({ ordinary }: { ordinary: boolean }) {
+  return (
+    <>
+      <h1>Send USDC</h1>
+      {ordinary ? (
+        <p>
+          <Link href="/settings">Enable protected USDC transfers in Settings</Link> before sending.
+        </p>
+      ) : (
+        <p>
+          Protected USDC transfers are unavailable. <Link href="/">Go to wallet overview</Link>
+        </p>
       )}
     </>
   );

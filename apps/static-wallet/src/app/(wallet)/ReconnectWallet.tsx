@@ -2,25 +2,27 @@ import { useState } from "react";
 import type { WalletRecord } from "../../lib/model";
 import { readReconnectFile } from "../../lib/session";
 
-export function ReconnectWallet({
-  chainId,
-  disabled,
-  reconnect,
-}: {
+type ReconnectWalletProps = {
   chainId?: number;
   disabled: boolean;
   reconnect: (record: WalletRecord) => Promise<void>;
-}) {
+};
+
+export function ReconnectWallet(props: ReconnectWalletProps) {
   const [open, setOpen] = useState(false);
-  const [records, setRecords] = useState<WalletRecord[]>([]);
-  const [index, setIndex] = useState(0);
-  const [error, setError] = useState("");
   if (!open)
     return (
-      <button disabled={disabled} onClick={() => setOpen(true)}>
+      <button disabled={props.disabled} onClick={() => setOpen(true)}>
         Connect existing wallet
       </button>
     );
+  return <ReconnectForm {...props} />;
+}
+
+function ReconnectForm({ chainId, disabled, reconnect }: ReconnectWalletProps) {
+  const [records, setRecords] = useState<WalletRecord[]>([]);
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState("");
   return (
     <section>
       <p>
@@ -47,20 +49,7 @@ export function ReconnectWallet({
         />
       </label>
       {records.length > 1 && (
-        <label>
-          Wallet
-          <select
-            value={index}
-            disabled={disabled}
-            onChange={(event) => setIndex(Number(event.target.value))}
-          >
-            {records.map((r, i) => (
-              <option key={i} value={i}>
-                {r.safe}
-              </option>
-            ))}
-          </select>
-        </label>
+        <WalletSelect records={records} index={index} disabled={disabled} onChange={setIndex} />
       )}
       {records[index] && (
         <>
@@ -72,5 +61,34 @@ export function ReconnectWallet({
       )}
       {error && <p role="alert">{error}</p>}
     </section>
+  );
+}
+
+function WalletSelect({
+  records,
+  index,
+  disabled,
+  onChange,
+}: {
+  records: WalletRecord[];
+  index: number;
+  disabled: boolean;
+  onChange: (index: number) => void;
+}) {
+  return (
+    <label>
+      Wallet
+      <select
+        value={index}
+        disabled={disabled}
+        onChange={(event) => onChange(Number(event.target.value))}
+      >
+        {records.map((record, position) => (
+          <option key={position} value={position}>
+            {record.safe}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

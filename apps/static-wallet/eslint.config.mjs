@@ -15,4 +15,20 @@ export default defineConfig([
       "no-else-return": ["error", { allowElseIf: false }],
     },
   },
+  {
+    files: ["**/*.tsx"],
+    rules: {
+      "max-lines-per-function": "error",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            ":matches(JSXElement, JSXFragment) > JSXExpressionContainer > " +
+            "CallExpression[callee.type='MemberExpression'][callee.property.name='map'] > " +
+            ":matches(ArrowFunctionExpression, FunctionExpression).arguments[body.type='BlockStatement']:first-child",
+          message: "Render one row from this map callback. Move row logic into a named component.",
+        },
+      ],
+    },
+  },
 ]);

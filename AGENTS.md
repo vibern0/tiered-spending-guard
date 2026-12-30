@@ -69,6 +69,7 @@ Preserve the prototype under `legacy/` when executing the plan. Do not deploy it
 
 ## Working practices
 
+- Follow the [code review guidelines](CODE_REVIEW.md).
 - Follow the implementation plan task by task and keep its checkboxes current.
 - When using `superpowers:writing-plans`, write plan prose in `caveman ultra` style while preserving required Superpowers headers, checkboxes, code blocks, exact commands, paths, signatures, and security wording.
 - Use test-driven development for policy, encoding, topology, queue, signer, and monitoring behavior.

@@ -43,6 +43,22 @@ export default function SettingsPage() {
       </p>
       <p className="address">{wallet?.manifest.token}</p>
       <p>{status ?? "Not verified"}</p>
+      <SpendingLimits />
+      <ProtectionSetup
+        key={`${record.chainId}:${record.safe}`}
+        record={record}
+        state={state}
+        disabled={!wallet || busy || !!record.pending}
+        defaultRecipient={wallet?.manifest.recipient}
+        enableProtection={enableProtection}
+      />
+    </>
+  );
+}
+
+function SpendingLimits() {
+  return (
+    <>
       <dl>
         <div>
           <dt>One passkey</dt>
@@ -65,14 +81,6 @@ export default function SettingsPage() {
         The onchain guard checks total instant spending for each token. Any instant send that takes
         the daily total above 10 USDC requires both passkeys, from any wallet.
       </p>
-      <ProtectionSetup
-        key={`${record.chainId}:${record.safe}`}
-        record={record}
-        state={state}
-        disabled={!wallet || busy || !!record.pending}
-        defaultRecipient={wallet?.manifest.recipient}
-        enableProtection={enableProtection}
-      />
     </>
   );
 }

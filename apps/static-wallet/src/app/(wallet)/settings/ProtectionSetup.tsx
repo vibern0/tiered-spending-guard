@@ -2,19 +2,21 @@ import { useState } from "react";
 import { listError, type WalletRecord, type WalletState } from "../../../lib/model";
 import { ApprovedRecipientEditor } from "./ApprovedRecipientEditor";
 
+type ProtectionSetupProps = {
+  record: WalletRecord;
+  state?: WalletState | "preview";
+  disabled: boolean;
+  defaultRecipient?: string;
+  enableProtection: (recipients: string[]) => Promise<void>;
+};
+
 export function ProtectionSetup({
   record,
   state,
   disabled,
   defaultRecipient,
   enableProtection,
-}: {
-  record: WalletRecord;
-  state?: WalletState | "preview";
-  disabled: boolean;
-  defaultRecipient?: string;
-  enableProtection: (recipients: string[]) => Promise<void>;
-}) {
+}: ProtectionSetupProps) {
   const [draft, setDraft] = useState([defaultRecipient ?? ""]);
   const approved = record.recipients ?? draft;
   const ordinary = state === "ordinary";

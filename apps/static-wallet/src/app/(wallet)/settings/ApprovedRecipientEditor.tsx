@@ -14,34 +14,17 @@ export function ApprovedRecipientEditor({
   return (
     <>
       {recipients.map((address, index) => (
-        <div key={index}>
-          <label>
-            Approved USDC recipient{index ? " " + (index + 1) : ""}
-            <input
-              required
-              placeholder="0x…"
-              aria-describedby="recipient-help recipient-feedback"
-              value={address}
-              readOnly={disabled || !editable}
-              onChange={(event) =>
-                onChange(
-                  recipients.map((item, position) =>
-                    position === index ? event.target.value.trim() : item,
-                  ),
-                )
-              }
-            />
-          </label>
-          {index > 0 && editable && (
-            <button
-              className="text"
-              disabled={disabled}
-              onClick={() => onChange(recipients.filter((_, position) => index !== position))}
-            >
-              Remove recipient {index + 1}
-            </button>
-          )}
-        </div>
+        <ApprovedRecipientRow
+          key={index}
+          address={address}
+          index={index}
+          editable={editable}
+          disabled={disabled}
+          onEdit={(address) =>
+            onChange(recipients.map((item, position) => (position === index ? address : item)))
+          }
+          onRemove={() => onChange(recipients.filter((_, position) => index !== position))}
+        />
       ))}
       {editable && (
         <button className="text" disabled={disabled} onClick={() => onChange([...recipients, ""])}>
@@ -56,5 +39,42 @@ export function ApprovedRecipientEditor({
         {problem && <p className="small">{problem}</p>}
       </div>
     </>
+  );
+}
+
+function ApprovedRecipientRow({
+  address,
+  index,
+  editable,
+  disabled,
+  onEdit,
+  onRemove,
+}: {
+  address: string;
+  index: number;
+  editable: boolean;
+  disabled: boolean;
+  onEdit: (address: string) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div>
+      <label>
+        Approved USDC recipient{index ? " " + (index + 1) : ""}
+        <input
+          required
+          placeholder="0x…"
+          aria-describedby="recipient-help recipient-feedback"
+          value={address}
+          readOnly={disabled || !editable}
+          onChange={(event) => onEdit(event.target.value.trim())}
+        />
+      </label>
+      {index > 0 && editable && (
+        <button className="text" disabled={disabled} onClick={onRemove}>
+          Remove recipient {index + 1}
+        </button>
+      )}
+    </div>
   );
 }

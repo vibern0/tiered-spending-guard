@@ -15,36 +15,57 @@ export function WithdrawalQueue({
     <section aria-label="Withdrawal queue">
       <h2>Withdrawal queue</h2>
       {!snapshot.queue.length && <p>No pending withdrawals.</p>}
-      {snapshot.queue.map((item, index) => {
-        const status = queueStatus(item, snapshot.now);
-        let statusText: string;
-        if (status === "expired") {
-          statusText = "Expired";
-        } else if (status === "waiting") {
-          statusText = `Ready in ${item.readyAt - snapshot.now}s`;
-        } else {
-          statusText = `Ready · expires in ${item.expiresAt - snapshot.now}s`;
-        }
-        return (
-          <article key={item.nonce.toString()}>
-            <strong>
-              #{String(item.nonce)} · {formatTokenAmount(item.amount)} USDC
-            </strong>
-            <p className="address">{item.recipient}</p>
-            <p>{statusText}</p>
-            {index === 0 ? (
-              <div className="queue-actions">
-                <button disabled={status !== "ready"} onClick={() => void execute(item)}>
-                  Execute withdrawal
-                </button>
-                <button onClick={() => void cancel(item)}>Cancel withdrawal</button>
-              </div>
-            ) : (
-              <p className="small">Available after earlier withdrawals are resolved.</p>
-            )}
-          </article>
-        );
-      })}
+      {snapshot.queue.map((item, index) => (
+        <WithdrawalRow
+          key={item.nonce.toString()}
+          item={item}
+          now={snapshot.now}
+          isHead={index === 0}
+          cancel={cancel}
+          execute={execute}
+        />
+      ))}
     </section>
+  );
+}
+
+function withdrawalStatusText(status: ReturnType<typeof queueStatus>, item: Queued, now: bigint) {
+  if (status === "expired") return "Expired";
+  if (status === "waiting") return `Ready in ${item.readyAt - now}s`;
+  return `Ready · expires in ${item.expiresAt - now}s`;
+}
+
+function WithdrawalRow({
+  item,
+  now,
+  isHead,
+  cancel,
+  execute,
+}: {
+  item: Queued;
+  now: bigint;
+  isHead: boolean;
+  cancel: (item: Queued) => Promise<void>;
+  execute: (item: Queued) => Promise<void>;
+}) {
+  const status = queueStatus(item, now);
+  return (
+    <article>
+      <strong>
+        #{String(item.nonce)} · {formatTokenAmount(item.amount)} USDC
+      </strong>
+      <p className="address">{item.recipient}</p>
+      <p>{withdrawalStatusText(status, item, now)}</p>
+      {isHead ? (
+        <div className="queue-actions">
+          <button disabled={status !== "ready"} onClick={() => void execute(item)}>
+            Execute withdrawal
+          </button>
+          <button onClick={() => void cancel(item)}>Cancel withdrawal</button>
+        </div>
+      ) : (
+        <p className="small">Available after earlier withdrawals are resolved.</p>
+      )}
+    </article>
   );
 }
