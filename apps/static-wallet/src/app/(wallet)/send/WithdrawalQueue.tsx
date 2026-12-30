@@ -2,33 +2,6 @@ import { queueStatus, type Queued } from "../../../lib/queue";
 import { formatTokenAmount } from "../../../lib/transfer";
 import type { SpendingSnapshot } from "./useSpending";
 
-export function WithdrawalQueue({
-  snapshot,
-  cancel,
-  execute,
-}: {
-  snapshot: SpendingSnapshot;
-  cancel: (item: Queued) => Promise<void>;
-  execute: (item: Queued) => Promise<void>;
-}) {
-  return (
-    <section aria-label="Withdrawal queue">
-      <h2>Withdrawal queue</h2>
-      {!snapshot.queue.length && <p>No pending withdrawals.</p>}
-      {snapshot.queue.map((item, index) => (
-        <WithdrawalRow
-          key={item.nonce.toString()}
-          item={item}
-          now={snapshot.now}
-          isHead={index === 0}
-          cancel={cancel}
-          execute={execute}
-        />
-      ))}
-    </section>
-  );
-}
-
 function withdrawalStatusText(status: ReturnType<typeof queueStatus>, item: Queued, now: bigint) {
   if (status === "expired") return "Expired";
   if (status === "waiting") return `Ready in ${item.readyAt - now}s`;
@@ -67,5 +40,32 @@ function WithdrawalRow({
         <p className="small">Available after earlier withdrawals are resolved.</p>
       )}
     </article>
+  );
+}
+
+export function WithdrawalQueue({
+  snapshot,
+  cancel,
+  execute,
+}: {
+  snapshot: SpendingSnapshot;
+  cancel: (item: Queued) => Promise<void>;
+  execute: (item: Queued) => Promise<void>;
+}) {
+  return (
+    <section aria-label="Withdrawal queue">
+      <h2>Withdrawal queue</h2>
+      {!snapshot.queue.length && <p>No pending withdrawals.</p>}
+      {snapshot.queue.map((item, index) => (
+        <WithdrawalRow
+          key={item.nonce.toString()}
+          item={item}
+          now={snapshot.now}
+          isHead={index === 0}
+          cancel={cancel}
+          execute={execute}
+        />
+      ))}
+    </section>
   );
 }

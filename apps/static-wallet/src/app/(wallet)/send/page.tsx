@@ -7,6 +7,23 @@ import { SendForm } from "./SendForm";
 import { useSpending } from "./useSpending";
 import { WithdrawalQueue } from "./WithdrawalQueue";
 
+function SendUnavailable({ ordinary }: { ordinary: boolean }) {
+  return (
+    <>
+      <h1>Send USDC</h1>
+      {ordinary ? (
+        <p>
+          <Link href="/settings">Enable protected USDC transfers in Settings</Link> before sending.
+        </p>
+      ) : (
+        <p>
+          Protected USDC transfers are unavailable. <Link href="/">Go to wallet overview</Link>
+        </p>
+      )}
+    </>
+  );
+}
+
 export default function SendPage() {
   const { wallet, record, state, busy, send, cancelWithdrawal, executeWithdrawal } = useWallet();
   const enabled = state === "enabled" || state === "preview";
@@ -37,23 +54,6 @@ export default function SendPage() {
           cancel={cancelWithdrawal}
           execute={executeWithdrawal}
         />
-      )}
-    </>
-  );
-}
-
-function SendUnavailable({ ordinary }: { ordinary: boolean }) {
-  return (
-    <>
-      <h1>Send USDC</h1>
-      {ordinary ? (
-        <p>
-          <Link href="/settings">Enable protected USDC transfers in Settings</Link> before sending.
-        </p>
-      ) : (
-        <p>
-          Protected USDC transfers are unavailable. <Link href="/">Go to wallet overview</Link>
-        </p>
       )}
     </>
   );

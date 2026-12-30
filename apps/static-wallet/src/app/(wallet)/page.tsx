@@ -6,6 +6,34 @@ import { useWallet } from "../../wallet-session/WalletProvider";
 import { ReconnectWallet } from "./ReconnectWallet";
 import { WalletStatus } from "./WalletStatus";
 
+function WalletAction({
+  state,
+  disabled,
+  onCreate,
+}: {
+  state: WalletSessionStatus | undefined;
+  disabled: boolean;
+  onCreate: () => void;
+}) {
+  if (state === "ordinary") {
+    return (
+      <Link className="text" href="/settings">
+        Set up protection
+      </Link>
+    );
+  }
+
+  if (state === "undeployed") {
+    return (
+      <button disabled={disabled} onClick={onCreate}>
+        Finish creating wallet
+      </button>
+    );
+  }
+
+  return null;
+}
+
 export default function WalletPage() {
   const { wallet, record, state, balance, busy, createWallet, reconnect } = useWallet();
   const disabled = !wallet || busy;
@@ -39,32 +67,4 @@ export default function WalletPage() {
       />
     </>
   );
-}
-
-function WalletAction({
-  state,
-  disabled,
-  onCreate,
-}: {
-  state: WalletSessionStatus | undefined;
-  disabled: boolean;
-  onCreate: () => void;
-}) {
-  if (state === "ordinary") {
-    return (
-      <Link className="text" href="/settings">
-        Set up protection
-      </Link>
-    );
-  }
-
-  if (state === "undeployed") {
-    return (
-      <button disabled={disabled} onClick={onCreate}>
-        Finish creating wallet
-      </button>
-    );
-  }
-
-  return null;
 }

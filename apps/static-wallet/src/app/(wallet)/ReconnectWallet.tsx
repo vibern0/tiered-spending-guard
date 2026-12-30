@@ -8,17 +8,6 @@ type ReconnectWalletProps = {
   reconnect: (record: WalletRecord) => Promise<void>;
 };
 
-export function ReconnectWallet(props: ReconnectWalletProps) {
-  const [open, setOpen] = useState(false);
-  if (!open)
-    return (
-      <button disabled={props.disabled} onClick={() => setOpen(true)}>
-        Connect existing wallet
-      </button>
-    );
-  return <ReconnectForm {...props} />;
-}
-
 function ReconnectForm({ chainId, disabled, reconnect }: ReconnectWalletProps) {
   const [records, setRecords] = useState<WalletRecord[]>([]);
   const [index, setIndex] = useState(0);
@@ -91,4 +80,15 @@ function WalletSelect({
       </select>
     </label>
   );
+}
+
+export function ReconnectWallet(props: ReconnectWalletProps) {
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button disabled={props.disabled} onClick={() => setOpen(true)}>
+        Connect existing wallet
+      </button>
+    );
+  return <ReconnectForm {...props} />;
 }

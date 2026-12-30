@@ -6,6 +6,30 @@ type LogoutWalletProps = {
   logout: (backup: string) => Promise<void>;
 };
 
+function LogoutConfirmation({ disabled, confirm }: { disabled: boolean; confirm: () => void }) {
+  return (
+    <>
+      <p>
+        Check that the file saved before you continue. Your passkeys and onchain balances stay
+        unchanged.
+      </p>
+      <button disabled={disabled} onClick={confirm}>
+        Clear site data and log out
+      </button>
+    </>
+  );
+}
+
+function downloadReconnectFile() {
+  const file = reconnectFile();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([file], { type: "application/json" }));
+  link.download = "one-vault-reconnect.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  return file;
+}
+
 export function LogoutWallet({ disabled, logout }: LogoutWalletProps) {
   const [backup, setBackup] = useState("");
   const [open, setOpen] = useState(false);
@@ -50,28 +74,4 @@ export function LogoutWallet({ disabled, logout }: LogoutWalletProps) {
       {error && <p role="alert">{error}</p>}
     </section>
   );
-}
-
-function LogoutConfirmation({ disabled, confirm }: { disabled: boolean; confirm: () => void }) {
-  return (
-    <>
-      <p>
-        Check that the file saved before you continue. Your passkeys and onchain balances stay
-        unchanged.
-      </p>
-      <button disabled={disabled} onClick={confirm}>
-        Clear site data and log out
-      </button>
-    </>
-  );
-}
-
-function downloadReconnectFile() {
-  const file = reconnectFile();
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([file], { type: "application/json" }));
-  link.download = "one-vault-reconnect.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  return file;
 }

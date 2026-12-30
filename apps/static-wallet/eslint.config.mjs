@@ -28,6 +28,12 @@ export default defineConfig([
             ":matches(ArrowFunctionExpression, FunctionExpression).arguments[body.type='BlockStatement']:first-child",
           message: "Render one row from this map callback. Move row logic into a named component.",
         },
+        {
+          selector:
+            'Program > :matches(ExportNamedDeclaration, ExportDefaultDeclaration)[declaration.type="FunctionDeclaration"] ~ ' +
+            ':not(:matches(ExportNamedDeclaration, ExportDefaultDeclaration)[declaration.type="FunctionDeclaration"])',
+          message: "Move this statement above the exported functions.",
+        },
       ],
     },
   },

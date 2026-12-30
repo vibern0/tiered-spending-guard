@@ -12,6 +12,35 @@ const protectionStatus: Partial<Record<WalletStatus, string>> = {
   ordinary: "Off · your Safe currently has no spending limits",
 };
 
+function SpendingLimits() {
+  return (
+    <>
+      <dl>
+        <div>
+          <dt>One passkey</dt>
+          <dd>Up to 10 USDC in total instant spending today</dd>
+        </div>
+        <div>
+          <dt>Both passkeys</dt>
+          <dd>Over 10 and up to 30 USDC in total today</dd>
+        </div>
+        <div>
+          <dt>Above the daily limit</dt>
+          <dd>Queue with both passkeys · 120-second delay</dd>
+        </div>
+        <div>
+          <dt>Queued transfer expires</dt>
+          <dd>600 seconds after the delay</dd>
+        </div>
+      </dl>
+      <p className="small">
+        The onchain guard checks total instant spending for each token. Any instant send that takes
+        the daily total above 10 USDC requires both passkeys, from any wallet.
+      </p>
+    </>
+  );
+}
+
 export default function SettingsPage() {
   const { network, wallet, record, state, busy, enableProtection } = useWallet();
   if (!record || state === "previous") {
@@ -52,35 +81,6 @@ export default function SettingsPage() {
         defaultRecipient={wallet?.manifest.recipient}
         enableProtection={enableProtection}
       />
-    </>
-  );
-}
-
-function SpendingLimits() {
-  return (
-    <>
-      <dl>
-        <div>
-          <dt>One passkey</dt>
-          <dd>Up to 10 USDC in total instant spending today</dd>
-        </div>
-        <div>
-          <dt>Both passkeys</dt>
-          <dd>Over 10 and up to 30 USDC in total today</dd>
-        </div>
-        <div>
-          <dt>Above the daily limit</dt>
-          <dd>Queue with both passkeys · 120-second delay</dd>
-        </div>
-        <div>
-          <dt>Queued transfer expires</dt>
-          <dd>600 seconds after the delay</dd>
-        </div>
-      </dl>
-      <p className="small">
-        The onchain guard checks total instant spending for each token. Any instant send that takes
-        the daily total above 10 USDC requires both passkeys, from any wallet.
-      </p>
     </>
   );
 }
