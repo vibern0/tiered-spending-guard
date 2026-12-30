@@ -1,0 +1,4 @@
+/** The browser test server stays on its disposable chain even when Next loads local dotenv settings. */
+export function isSepoliaWallet(env = process.env) {
+  return env.STATIC_WALLET_TEST_BUILD !== "1" && env.IS_SEPOLIA_TESTNET !== undefined;
+}

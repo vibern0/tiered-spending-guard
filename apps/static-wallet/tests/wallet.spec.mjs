@@ -1,13 +1,14 @@
-import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import {
   createPublicClient,
   erc20Abi,
   getAddress,
   http,
+  keccak256,
   parseAbi,
   parseUnits,
   toFunctionSelector,
+  toHex,
   zeroAddress,
 } from "viem";
 
@@ -38,7 +39,7 @@ async function virtualPasskeys(page) {
     asserted.push(credential.credentialId),
   );
   await session.send("WebAuthn.enable");
-  await session.send("WebAuthn.addVirtualAuthenticator", {
+  const { authenticatorId } = await session.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       transport: "internal",
@@ -50,6 +51,11 @@ async function virtualPasskeys(page) {
   });
   return {
     enrolled,
+    async keepPrimary(primary) {
+      for (const credentialId of enrolled.filter((id) => id !== primary)) {
+        await session.send("WebAuthn.removeCredential", { authenticatorId, credentialId });
+      }
+    },
     async confirm(ids, action) {
       asserted.length = 0;
       await page.evaluate(() => {
@@ -68,7 +74,15 @@ test.beforeEach(async ({ context }) => {
   await context.route("**/api/sepolia/**", (route) => route.abort());
 });
 
-test("local wallet routes share startup and ignore the network query", async ({ page }) => {
+test("local wallet routes share startup and ignore the network query", async ({
+  page,
+  request,
+}) => {
+  const sepolia = await request.get("/api/sepolia/config");
+  expect(sepolia.status()).toBe(503);
+  expect(await sepolia.json()).toEqual({
+    error: "Sepolia is unavailable in the local browser test fixture.",
+  });
   const manifests = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
@@ -470,65 +484,257 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     }
     expect(await chain.getBalance({ address: safe })).toBe(0n);
   });
-  await test.step("Log out, reject a forged file and reconnect with the primary passkey", async () => {
+  await test.step("Save and reconnect with the original primary passkey", async () => {
     await link("Wallet").click();
-    await page.evaluate(() => {
-      sessionStorage.setItem("temporary", "test");
-      localStorage.setItem("other", "test");
-      document.cookie = "temporary=test; path=/";
-    });
+    await keys.keepPrimary(primary);
+    const storageKey = "static-vault.local.v2:" + config.rpcUrl;
+    const record = () => page.evaluate((key) => localStorage.getItem(key), storageKey);
+    const legacyCache = "static-vault.verified.v1:" + keccak256(toHex(JSON.stringify(config)));
+    const walletCache = legacyCache + ":" + safe.toLowerCase();
+    const otherRecord = await page.evaluate(
+      ({ key, legacyCache, walletCache }) => {
+        const current = JSON.parse(localStorage.getItem(key));
+        const { secondary, recipients, walletSession, ...legacy } = current;
+        localStorage.setItem("static-vault.local.v2", JSON.stringify(legacy));
+        const other = JSON.stringify({
+          ...legacy,
+          safe: "0x3333333333333333333333333333333333333333",
+        });
+        localStorage.setItem("static-vault.local.v2:http://127.0.0.1:29999", other);
+        localStorage.setItem(legacyCache, JSON.stringify({ record: "another wallet" }));
+        localStorage.setItem(walletCache, "{}");
+        localStorage.setItem("other", "test");
+        sessionStorage.setItem("temporary", "test");
+        document.cookie = "temporary=test; path=/";
+        return other;
+      },
+      { key: storageKey, legacyCache, walletCache },
+    );
     const other = await page.context().newPage();
     await other.goto("/send");
     await expect(other.getByLabel("Amount (USDC)")).toBeVisible();
+    await page.bringToFront();
+
+    const before = await record();
+    const options = "**/api/wallet-backup/options";
+    const verify = "**/api/wallet-backup/verify";
+    await page.route(options, (route) => route.abort());
     await button("Log out").click();
-    const download = page.waitForEvent("download");
-    await button("Download reconnect file").click();
-    const buffer = await readFile(await (await download).path());
-    const backup = JSON.parse(buffer.toString());
-    expect(backup.wallets[0].safe).toBe(safe);
-    await button("Clear site data and log out").click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Wallet backup is unavailable.",
+    );
+    expect(await record()).toBe(before);
+    await page.unroute(options);
+
+    await page.route(options, (route) => route.fulfill({ status: 503 }));
+    await button("Log out").click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Wallet backup is unavailable.",
+    );
+    expect(await record()).toBe(before);
+    await page.unroute(options);
+
+    await page.evaluate(() => {
+      const original = CredentialsContainer.prototype.get;
+      CredentialsContainer.prototype.get = function () {
+        CredentialsContainer.prototype.get = original;
+        return Promise.reject(new DOMException("Cancelled", "NotAllowedError"));
+      };
+    });
+    await button("Log out").click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Passkey verification was cancelled",
+    );
+    expect(await record()).toBe(before);
+
+    const alias = await page.evaluate(() => {
+      const key = "static-vault.local.v2";
+      const before = localStorage.getItem(key);
+      const disputed = JSON.parse(before);
+      disputed.salt = "0x" + "00".repeat(32);
+      localStorage.setItem(key, JSON.stringify(disputed));
+      return before;
+    });
+    await button("Log out").click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Legacy wallet data is ambiguous.",
+    );
+    expect(await record()).toBe(before);
+    await page.evaluate((raw) => localStorage.setItem("static-vault.local.v2", raw), alias);
+
+    // Keep an acknowledged backup when the active local snapshot changes during verification.
+    await page.route(verify, async (route) => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await page.evaluate((key) => {
+        const current = JSON.parse(localStorage.getItem(key));
+        current.localNote = "changed";
+        localStorage.setItem(key, JSON.stringify(current));
+      }, storageKey);
+      await route.fulfill({ response });
+    });
+    await button("Log out").click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Wallet changed in another tab.",
+    );
+    expect(JSON.parse(await record()).localNote).toBe("changed");
+    await page.unroute(verify);
+    await page.evaluate(({ key, before }) => localStorage.setItem(key, before), {
+      key: storageKey,
+      before,
+    });
+
+    const downloads = [];
+    page.on("download", (download) => downloads.push(download));
+    await button("Log out").click();
+    await expect(button("Connect with passkey")).toBeEnabled();
     await expect(other.getByLabel("Amount (USDC)")).toHaveCount(0);
-    await other.getByRole("link", { name: "Wallet", exact: true }).click();
-    await expect(other.getByRole("button", { name: "Connect existing wallet" })).toBeEnabled();
     await other.close();
-    await expect(button("Connect existing wallet")).toBeEnabled();
-    await expect(button("Create wallet")).toBeEnabled();
+    expect(await record()).toBeNull();
     expect(
-      await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]),
-    ).toEqual([0, 0, ""]);
-    await button("Connect existing wallet").click();
-    const file = page.getByLabel("Reconnect file");
-    backup.wallets[0].salt = "0x" + "00".repeat(32);
-    await file.setInputFiles({
-      name: "wrong.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(backup)),
+      await page.evaluate(
+        ({ legacyCache, walletCache }) => [
+          localStorage.getItem("static-vault.local.v2"),
+          localStorage.getItem("static-vault.local.v2:http://127.0.0.1:29999"),
+          localStorage.getItem(legacyCache),
+          localStorage.getItem(walletCache),
+          localStorage.getItem("other"),
+          sessionStorage.getItem("temporary"),
+          document.cookie,
+        ],
+        { legacyCache, walletCache },
+      ),
+    ).toEqual([
+      null,
+      otherRecord,
+      '{"record":"another wallet"}',
+      null,
+      "test",
+      "test",
+      "temporary=test",
+    ]);
+    await expect(page.locator("input[type=file]")).toHaveCount(0);
+    expect(downloads).toEqual([]);
+
+    // A fresh tab with no wallet metadata still has the same platform authenticator.
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.route(options, async (route) => {
+      const response = await route.fetch();
+      const challenge = await response.json();
+      challenge.options.challenge = Buffer.alloc(32).toString("base64url");
+      await route.fulfill({ response, json: challenge });
+    });
+    await button("Connect with passkey").click();
+    await expect(page.getByText("Invalid wallet backup challenge.")).toBeVisible();
+    expect(await page.evaluate(() => window.passkeyRequests.length)).toBe(0);
+    expect(await record()).toBeNull();
+    await page.unroute(options);
+
+    await page.route(verify, async (route) => {
+      const response = await route.fetch();
+      const { records } = await response.json();
+      records[0].record.salt = "0x" + "00".repeat(32);
+      await route.fulfill({ response, json: { records } });
     });
     await button("Connect with passkey").click();
     await expect(
       page.getByText("Saved Safe address does not match its initialization."),
     ).toBeVisible();
-    expect(await page.evaluate(() => localStorage.length)).toBe(0);
-    await file.setInputFiles({ name: "wallet.json", mimeType: "application/json", buffer });
-    await page.evaluate(() => {
-      const original = CredentialsContainer.prototype.get;
-      CredentialsContainer.prototype.get = async function (options) {
-        CredentialsContainer.prototype.get = original;
-        const credential = await original.call(this, options);
-        const signature = new Uint8Array(credential.response.signature);
-        signature[signature.length - 1] ^= 1;
-        Object.defineProperty(credential.response, "signature", { value: signature.buffer });
-        return credential;
-      };
+    expect(await record()).toBeNull();
+    await page.unroute(verify);
+
+    await page.route(verify, async (route) => {
+      const response = await route.fetch();
+      const { records } = await response.json();
+      const first = records[0];
+      const otherSafe = "0x3333333333333333333333333333333333333333";
+      await route.fulfill({
+        response,
+        json: { records: [{ ...first, record: { ...first.record, safe: otherSafe } }, first] },
+      });
     });
     await button("Connect with passkey").click();
-    await expect(page.getByText("The passkey does not match this wallet.")).toBeVisible();
-    expect(await page.evaluate(() => localStorage.length)).toBe(0);
-    await keys.confirm([primary], async () => {
-      await button("Connect with passkey").click();
-      await expect(page.getByText("Tiered spending enabled")).toBeVisible();
+    const selection = page.getByRole("combobox", { name: "Wallet", exact: true });
+    await expect(selection.locator("option")).toHaveCount(2);
+    expect(await record()).toBeNull();
+    await selection.selectOption({ index: 1 });
+    await button("Connect selected wallet").click();
+    await expect(page.getByText("Tiered spending enabled")).toBeVisible();
+    await page.unroute(verify);
+    expect(JSON.parse(await record()).safe.toLowerCase()).toBe(safe.toLowerCase());
+
+    // A local edit paired with an invalid revision cannot overwrite the committed backup.
+    await page.evaluate((key) => {
+      const current = JSON.parse(localStorage.getItem(key));
+      current.recipients.reverse();
+      current.walletSession.revision += 1;
+      localStorage.setItem(key, JSON.stringify(current));
+    }, storageKey);
+    await page.reload();
+    const stale = await record();
+    await button("Log out").click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Wallet backup could not be verified or committed.",
+    );
+    expect(await record()).toBe(stale);
+    await page.evaluate((key) => {
+      const current = JSON.parse(localStorage.getItem(key));
+      current.recipients.reverse();
+      current.walletSession.revision -= 1;
+      localStorage.setItem(key, JSON.stringify(current));
+    }, storageKey);
+    await page.reload();
+    const { walletSession, ...cachedRecord } = JSON.parse(await record());
+    await page.evaluate(
+      ({ key, fingerprint }) => {
+        localStorage.setItem(key, JSON.stringify({ record: fingerprint }));
+      },
+      {
+        key: legacyCache,
+        fingerprint: keccak256(toHex(JSON.stringify(cachedRecord))),
+      },
+    );
+
+    // A queued action from a stale document must fail even after the same Safe is restored.
+    const staleTab = await page.context().newPage();
+    await staleTab.addInitScript(() =>
+      window.addEventListener("storage", (event) => event.stopImmediatePropagation(), true),
+    );
+    await staleTab.goto("/");
+    const staleRefresh = staleTab.getByRole("button", { name: "Refresh onchain status" });
+    await expect(staleRefresh).toBeEnabled();
+    await page.bringToFront();
+    await button("Log out").click();
+    await expect(button("Connect with passkey")).toBeEnabled();
+    expect(await page.evaluate((key) => localStorage.getItem(key), legacyCache)).toBeNull();
+    let releaseVerify;
+    let holdVerify;
+    const held = new Promise((resolve) => (holdVerify = resolve));
+    const release = new Promise((resolve) => (releaseVerify = resolve));
+    await page.route(verify, async (route) => {
+      const response = await route.fetch();
+      holdVerify();
+      await release;
+      await route.fulfill({ response });
     });
-    await expect(page.getByText(safe, { exact: true })).toBeVisible();
+    try {
+      await button("Connect with passkey").click();
+      await held;
+      await staleRefresh.click();
+      await expect
+        .poll(() => staleTab.evaluate(async () => (await navigator.locks.query()).pending.length))
+        .toBeGreaterThan(0);
+    } finally {
+      await page.bringToFront();
+      releaseVerify();
+    }
+    await expect(page.getByText("Tiered spending enabled")).toBeVisible();
+    await expect(staleTab.locator("main").getByRole("alert")).toContainText(
+      "Wallet changed in another tab.",
+    );
+    await page.unroute(verify);
+    await staleTab.close();
     await link("Send").click();
     await expect(button("Send USDC")).toBeEnabled();
     expect(keys.enrolled).toHaveLength(2);

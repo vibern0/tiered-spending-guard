@@ -1,9 +1,10 @@
 import type { WalletRecord } from "../lib/model";
 import { verifyReconnect } from "../lib/passkey";
 import type { Queued } from "../lib/queue";
-import { clearSiteData } from "../lib/session";
+import { backupRecord } from "../lib/session";
 import { formatTokenAmount, type transferTier } from "../lib/transfer";
 import type { Wallet } from "../lib/wallet";
+import { restoreWalletBackups, saveWalletBackup, type WalletBackup } from "../lib/walletBackup";
 import type { RunWalletAction } from "./runWalletAction";
 import { readDisplayBalance } from "./startup";
 
@@ -40,13 +41,31 @@ export const walletActions = {
       return readStatus(wallet, saved);
     }),
 
-  reconnect: (run: RunWalletAction, candidate: WalletRecord) =>
-    run("reconnect", async ({ wallet }) => {
-      const state = await wallet.inspect(candidate);
+  reconnect: (
+    run: RunWalletAction,
+    candidate: WalletBackup | undefined,
+    selectWallet: (candidates: WalletBackup[]) => void,
+  ) =>
+    run("reconnect", async ({ wallet, storage, setRecord }) => {
+      const snapshot = storage.snapshot();
+      if (!candidate) {
+        wallet.progress("Choose your original primary passkey.");
+        const choices = await restoreWalletBackups(wallet.manifest.chainId);
+        if (choices.length > 1) {
+          storage.assertSnapshot(snapshot);
+          selectWallet(choices);
+          return;
+        }
+        candidate = choices[0];
+      }
+      const { record, revision } = candidate;
+      const state = await wallet.inspect(record);
       if (state === "blocked") throw Error("The wallet does not match the onchain configuration.");
-      await verifyReconnect(candidate.primary);
-      wallet.persist(candidate);
-      return { state, balance: await readDisplayBalance(wallet, candidate) };
+      await verifyReconnect(record.primary);
+      storage.assertSnapshot(snapshot);
+      storage.write(record, revision);
+      setRecord(record);
+      return { state, balance: await readDisplayBalance(wallet, record) };
     }),
 
   refresh: (run: RunWalletAction) =>
@@ -72,5 +91,15 @@ export const walletActions = {
 
   cancelWithdrawal: (run: RunWalletAction, item: Queued) => manageWithdrawal(run, item, "cancel"),
   executeWithdrawal: (run: RunWalletAction, item: Queued) => manageWithdrawal(run, item, "execute"),
-  logout: (run: RunWalletAction, backup: string) => run("logout", () => clearSiteData(backup)),
+  logout: (run: RunWalletAction) =>
+    run("logout", async ({ wallet, record, storage, setRecord }) => {
+      const active = requireRecord(record);
+      const backup = backupRecord(active);
+      const snapshot = await storage.logoutSnapshot(wallet, active);
+      wallet.progress("Verify your primary passkey to save this wallet.");
+      await saveWalletBackup(backup, snapshot.revision);
+      snapshot.clear();
+      setRecord(null);
+      return { state: undefined, balance: undefined };
+    }),
 };

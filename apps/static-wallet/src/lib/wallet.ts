@@ -160,7 +160,7 @@ export class Wallet {
   private readonly codes = new Map<string, Hex>();
   private supportedEntryPoint?: Address;
   private verifiedRecord?: string;
-  private readonly cacheKey: string;
+  private readonly legacyCacheKey: string;
   /** Validates the network manifest and configures the RPC client, cache scope, and UI callbacks. */
   constructor(
     readonly manifest: Manifest,
@@ -168,7 +168,7 @@ export class Wallet {
     readonly progress: (s: string) => void,
   ) {
     assertManifest(manifest);
-    this.cacheKey = `static-vault.verified.v1:${keccak256(toHex(JSON.stringify(manifest)))}`;
+    this.legacyCacheKey = `static-vault.verified.v1:${keccak256(toHex(JSON.stringify(manifest)))}`;
     this.client = createPublicClient({
       chain: defineChain({
         id: manifest.chainId,
@@ -194,6 +194,27 @@ export class Wallet {
     return keccak256(toHex(JSON.stringify(stable)));
   }
 
+  private walletCacheKey(r: WalletRecord) {
+    return this.legacyCacheKey + ":" + r.safe.toLowerCase();
+  }
+
+  /** Removes this wallet's cache. Legacy cache entries may belong to another wallet. */
+  clearVerification(r: WalletRecord) {
+    this.codes.clear();
+    this.supportedEntryPoint = undefined;
+    this.verifiedRecord = undefined;
+    if (typeof localStorage === "undefined") return;
+    localStorage.removeItem(this.walletCacheKey(r));
+    const legacy = localStorage.getItem(this.legacyCacheKey);
+    if (legacy === null) return;
+    try {
+      const saved = JSON.parse(legacy);
+      if (saved?.record === this.recordKey(r)) localStorage.removeItem(this.legacyCacheKey);
+    } catch {
+      // An unreadable legacy entry cannot be assigned to this wallet.
+    }
+  }
+
   /** Restores Sepolia bytecode only when the saved record and every expected runtime hash match. */
   private restoreVerification(r: WalletRecord) {
     if (
@@ -203,7 +224,11 @@ export class Wallet {
     )
       return;
     try {
-      const saved = JSON.parse(localStorage.getItem(this.cacheKey) ?? "null");
+      const saved = JSON.parse(
+        localStorage.getItem(this.walletCacheKey(r)) ??
+          localStorage.getItem(this.legacyCacheKey) ??
+          "null",
+      );
       if (
         saved?.record !== this.recordKey(r) ||
         !Array.isArray(saved.codes) ||
@@ -261,7 +286,7 @@ export class Wallet {
     this.verifiedRecord = this.recordKey(r);
     try {
       localStorage.setItem(
-        this.cacheKey,
+        this.walletCacheKey(r),
         JSON.stringify({
           record: this.verifiedRecord,
           codes: [...this.codes],
@@ -1123,13 +1148,7 @@ export class Wallet {
    * Reconciles pending operations before reading the balance.
    */
   async status(r: WalletRecord, refresh = false) {
-    if (refresh) {
-      this.codes.clear();
-      this.supportedEntryPoint = undefined;
-      this.verifiedRecord = undefined;
-      if (this.manifest.chainId === 11155111 && typeof localStorage !== "undefined")
-        localStorage.removeItem(this.cacheKey);
-    }
+    if (refresh) this.clearVerification(r);
     // When a receipt is unresolved, read the balance only after reconciliation.
     if (r.pending) return [await this.inspect(r), await this.tokenBalance(r.safe)] as const;
     return Promise.all([this.inspect(r), this.tokenBalance(r.safe)]);

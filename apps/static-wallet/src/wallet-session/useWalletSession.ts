@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { WalletRecord } from "../lib/model";
 import type { Wallet } from "../lib/wallet";
+import type { WalletBackup } from "../lib/walletBackup";
 import type { Queued } from "../lib/queue";
 import { walletActions, type ReviewedSend } from "./actions";
 import { runWalletAction, type RunWalletAction } from "./runWalletAction";
@@ -27,22 +28,19 @@ export function useWalletSession(network: Network) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    function onClear(event: StorageEvent) {
-      if (event.storageArea === localStorage && event.key === null) {
-        sessionStorage.clear();
-        location.reload();
-      }
-    }
+    let storage: WalletConnection["storage"] | undefined;
+    const onSlotChange = (event: StorageEvent) => storage?.watch(event);
     function onRestore(event: PageTransitionEvent) {
       if (event.persisted) location.reload();
     }
     window.addEventListener("pageshow", onRestore);
-    window.addEventListener("storage", onClear);
+    window.addEventListener("storage", onSlotChange);
 
     async function open() {
       try {
         const initial = await startWallet(network, signal, setRecord, setMessage);
         if (signal.aborted) return;
+        storage = initial.connection.storage;
         setConnection(initial.connection);
         setRecord(initial.record && { ...initial.record });
         setStatus({ state: initial.state, balance: initial.balance });
@@ -60,7 +58,7 @@ export function useWalletSession(network: Network) {
     return () => {
       controller.abort();
       window.removeEventListener("pageshow", onRestore);
-      window.removeEventListener("storage", onClear);
+      window.removeEventListener("storage", onSlotChange);
     };
   }, [network]);
 
@@ -96,12 +94,15 @@ export function useWalletSession(network: Network) {
     error,
     confirmation,
     createWallet: () => walletActions.createWallet(run),
-    reconnect: (candidate: WalletRecord) => walletActions.reconnect(run, candidate),
+    reconnect: (
+      candidate: WalletBackup | undefined,
+      selectWallet: (candidates: WalletBackup[]) => void,
+    ) => walletActions.reconnect(run, candidate, selectWallet),
     refresh: () => walletActions.refresh(run),
     enableProtection: (recipients: string[]) => walletActions.enableProtection(run, recipients),
     send: (reviewed: ReviewedSend) => walletActions.send(run, reviewed),
     cancelWithdrawal: (item: Queued) => walletActions.cancelWithdrawal(run, item),
     executeWithdrawal: (item: Queued) => walletActions.executeWithdrawal(run, item),
-    logout: (backup: string) => walletActions.logout(run, backup),
+    logout: () => walletActions.logout(run),
   };
 }

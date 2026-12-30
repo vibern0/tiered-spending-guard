@@ -1,5 +1,6 @@
 import { openSQLiteWalletBackup } from "./sqliteWalletBackupStore";
 import type { WalletBackupStore } from "./walletBackupStore";
+import { isSepoliaWallet } from "./walletNetwork";
 
 /** Selects the connector and deployment scope from server configuration only. */
 export function getWalletBackupStore(env = process.env): {
@@ -15,7 +16,7 @@ export function getWalletBackupStore(env = process.env): {
   if (!path || !deployment || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(deployment))
     throw Error("Wallet backup database location and deployment scope are required.");
 
-  const chainId = env.IS_SEPOLIA_TESTNET === undefined ? 31337 : 11155111;
+  const chainId = isSepoliaWallet(env) ? 11155111 : 31337;
   const store = openSQLiteWalletBackup(path);
   return { store, scope: chainId + ":" + deployment, chainId, close: () => store.close() };
 }

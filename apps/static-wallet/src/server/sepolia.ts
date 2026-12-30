@@ -79,6 +79,8 @@ function upstream(name: string) {
 }
 
 function configuration() {
+  if (process.env.STATIC_WALLET_TEST_BUILD === "1")
+    throw new ConfigurationError("Sepolia is unavailable in the local browser test fixture.");
   const rpcEndpoint = upstream("STATIC_WALLET_SEPOLIA_RPC_URL");
   const bundlerEndpoint = upstream("STATIC_WALLET_SEPOLIA_BUNDLER_URL");
   // Pimlico EntryPoint 0.7 on Sepolia, verified at finalized block 0xbc76b6.

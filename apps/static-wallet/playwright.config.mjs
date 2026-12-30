@@ -27,6 +27,7 @@ export default defineConfig({
     },
     url: baseURL + "/local.json",
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     timeout: 120_000,
   },
 });

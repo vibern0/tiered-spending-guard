@@ -1,7 +1,10 @@
 // Disposable chain and ERC-4337 RPC for the static wallet's local rehearsal.
 const hre = require("hardhat");
 const { createServer } = require("node:http");
-const { spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const { mkdtempSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
 const { mkdir, writeFile, rename } = require("node:fs/promises");
 const path = require("node:path");
 const {
@@ -18,6 +21,7 @@ const entryArtifact = require("@account-abstraction/contracts/artifacts/EntryPoi
 const payerArtifact = require("@account-abstraction/contracts/artifacts/VerifyingPaymaster.json");
 const EP = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
 const port = Number(process.env.STATIC_WALLET_RPC_PORT || 8547);
+const e2e = process.argv.includes("--e2e");
 const fundedSafe = "0x614f2F5011b9C329770576be59Ae294a6e7D9fdC";
 const tokenUnit = 10n ** 6n;
 const rpcUrl = "http://127.0.0.1:" + port;
@@ -52,7 +56,7 @@ async function main() {
     hre.network.provider.send(method, params);
   if (hre.network.name !== "hardhat" || (await rpc("eth_chainId")) !== "0x7a69")
     throw Error("Requires a disposable local Hardhat chain");
-  if (process.argv.includes("--e2e")) {
+  if (e2e) {
     // Anchor the test at UTC noon so the real cooldown cannot cross a daily reset.
     const tomorrow = new Date();
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
@@ -183,9 +187,9 @@ async function main() {
   }
   async function dispatch(method, params) {
     if (readMethods.has(method)) return rpc(method, params);
-    if (process.argv.includes("--e2e") && method === "evm_increaseTime")
+    if (e2e && method === "evm_increaseTime")
       return rpc(method, params);
-    if (process.argv.includes("--e2e") && method === "evm_mine")
+    if (e2e && method === "evm_mine")
       return rpc(method, params);
     if (method === "eth_supportedEntryPoints") return [EP];
     const [op, ep] = params;
@@ -375,7 +379,7 @@ async function main() {
   const root = path.resolve(__dirname, "../../../../apps/static-wallet");
   const directory = path.join(root, "public");
   await mkdir(directory, { recursive: true });
-  const file = path.join(directory, "local.json");
+  const file = path.join(directory, e2e ? "local.json.e2e" : "local.json");
   await writeFile(file + ".tmp", JSON.stringify(manifest, null, 2) + "\n");
   await rename(file + ".tmp", file);
   console.log(
@@ -386,18 +390,49 @@ async function main() {
       path.join(root, "package.json"),
     );
     const nextBin = requireFromWallet.resolve("next/dist/bin/next");
+    const uiPort = String(process.env.STATIC_WALLET_UI_PORT || 5180);
+    const env = { ...process.env };
+    let backupDirectory;
+    if (e2e) {
+      backupDirectory = mkdtempSync(path.join(tmpdir(), "static-wallet-e2e-"));
+      Object.assign(env, {
+        STATIC_WALLET_TEST_BUILD: "1",
+        WALLET_BACKUP_STORE: "sqlite",
+        WALLET_BACKUP_SQLITE_PATH: path.join(backupDirectory, "wallet.sqlite"),
+        WALLET_BACKUP_DEPLOYMENT_SCOPE: randomUUID(),
+        WALLET_BACKUP_ORIGIN: "http://localhost:" + uiPort,
+      });
+    }
+    function cleanup() {
+      if (!backupDirectory) return;
+      rmSync(backupDirectory, { recursive: true, force: true });
+      rmSync(file, { force: true });
+    }
+    if (backupDirectory) {
+      process.on("exit", cleanup);
+      execFileSync(process.execPath, [path.join(root, "scripts/migrate-wallet-backup.mjs")], {
+        cwd: root,
+        env,
+        stdio: "inherit",
+      });
+    }
     const frontend = spawn(process.execPath, [
       nextBin,
       "dev",
       "--hostname",
       "localhost",
       "--port",
-      String(process.env.STATIC_WALLET_UI_PORT || 5180),
+      uiPort,
     ], {
       cwd: root,
-      env: process.env,
+      env,
       stdio: "inherit",
     });
+    if (e2e) {
+      for (const signal of ["SIGINT", "SIGTERM"]) {
+        process.on(signal, () => frontend.kill(signal));
+      }
+    }
     frontend.on("exit", (code, signal) => {
       process.exit(signal ? 1 : (code ?? 1));
     });

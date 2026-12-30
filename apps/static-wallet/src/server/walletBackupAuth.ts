@@ -7,6 +7,7 @@ import {
 import { cose, decodeClientDataJSON, isoCBOR } from "@simplewebauthn/server/helpers";
 import { parseRecord } from "../lib/model";
 import { getWalletBackupStore } from "./walletBackupConfig";
+import { isSepoliaWallet } from "./walletNetwork";
 import type { BackupAttempt, BackupRecord, WalletBackupStore } from "./walletBackupStore";
 
 const attemptLifetime = 300_000;
@@ -147,7 +148,7 @@ function backupOrigin() {
   if (!configured) reject(503);
   const url = new URL(configured);
   const localHttp =
-    process.env.IS_SEPOLIA_TESTNET === undefined &&
+    !isSepoliaWallet() &&
     url.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   if (configured !== url.origin || (url.protocol !== "https:" && !localHttp)) reject(503);

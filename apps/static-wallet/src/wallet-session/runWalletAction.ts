@@ -7,6 +7,8 @@ type ActionKind = "reconnect" | "refresh" | "change" | "logout";
 type ActionContext = {
   wallet: Wallet;
   record: WalletRecord | null;
+  storage: WalletConnection["storage"];
+  setRecord: (record: WalletRecord | null) => void;
   confirm: (message: string) => void;
 };
 type StatusUpdate = { state?: WalletStatus; balance?: string };
@@ -40,7 +42,13 @@ export async function runWalletAction(
         return;
       }
       try {
-        const update = await act({ wallet, record: current, confirm: feedback.confirm });
+        const update = await act({
+          wallet,
+          record: current,
+          storage,
+          setRecord: feedback.record,
+          confirm: feedback.confirm,
+        });
         if (update) feedback.status(update);
       } catch (error) {
         const message = walletError(error);

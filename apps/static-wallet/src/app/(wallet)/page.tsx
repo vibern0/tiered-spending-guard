@@ -46,11 +46,7 @@ export default function WalletPage() {
           <button disabled={disabled} onClick={() => void createWallet()}>
             Create wallet
           </button>
-          <ReconnectWallet
-            chainId={wallet?.manifest.chainId}
-            disabled={disabled}
-            reconnect={reconnect}
-          />
+          <ReconnectWallet disabled={disabled} reconnect={reconnect} />
         </div>
       </>
     );
