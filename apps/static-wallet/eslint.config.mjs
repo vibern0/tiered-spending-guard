@@ -9,4 +9,10 @@ export default defineConfig([
     extends: nextTypeScript,
     rules: { "@typescript-eslint/no-unused-vars": ["warn", { ignoreRestSiblings: true }] },
   },
+  {
+    rules: {
+      "no-nested-ternary": "error",
+      "no-else-return": ["error", { allowElseIf: false }],
+    },
+  },
 ]);

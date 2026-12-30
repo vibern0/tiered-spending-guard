@@ -32,15 +32,17 @@ export function SendForm({
   }
   const index = approved.findIndex((address) => same(address, recipient));
   const readyAt = snapshot?.readyAt[index];
-  const sendProblem =
-    recipientError(recipient, record.safe) ||
-    (tier === "delayed" && index < 0
-      ? "Choose an approved withdrawal address from Settings."
-      : tier === "delayed" && snapshot && (!readyAt || snapshot.now < readyAt)
-        ? "Delayed withdrawals require 24 hours of approval. Available " +
-          (readyAt ? new Date(Number(readyAt) * 1000).toLocaleString() : "after verification") +
-          "."
-        : "");
+  let sendProblem = recipientError(recipient, record.safe);
+  if (!sendProblem && tier === "delayed") {
+    if (index < 0) {
+      sendProblem = "Choose an approved withdrawal address from Settings.";
+    } else if (snapshot && (!readyAt || snapshot.now < readyAt)) {
+      const availableAt = readyAt
+        ? new Date(Number(readyAt) * 1000).toLocaleString()
+        : "after verification";
+      sendProblem = `Delayed withdrawals require 24 hours of approval. Available ${availableAt}.`;
+    }
+  }
 
   return (
     <form

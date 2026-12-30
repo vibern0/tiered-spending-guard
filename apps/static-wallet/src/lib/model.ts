@@ -159,7 +159,9 @@ export function parseRecord(raw: string | null): WalletRecord | null {
 
 /** Classifies deployment and protection flags, checking deployment first. */
 export function classifyState(deployed: boolean, ordinary: boolean, enabled: boolean): WalletState {
-  return !deployed ? "undeployed" : enabled ? "enabled" : ordinary ? "ordinary" : "blocked";
+  if (!deployed) return "undeployed";
+  if (enabled) return "enabled";
+  return ordinary ? "ordinary" : "blocked";
 }
 export const ANY_INSTANT = 2;
 

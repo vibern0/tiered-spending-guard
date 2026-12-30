@@ -17,19 +17,21 @@ export function WithdrawalQueue({
       {!snapshot.queue.length && <p>No pending withdrawals.</p>}
       {snapshot.queue.map((item, index) => {
         const status = queueStatus(item, snapshot.now);
+        let statusText: string;
+        if (status === "expired") {
+          statusText = "Expired";
+        } else if (status === "waiting") {
+          statusText = `Ready in ${item.readyAt - snapshot.now}s`;
+        } else {
+          statusText = `Ready · expires in ${item.expiresAt - snapshot.now}s`;
+        }
         return (
           <article key={item.nonce.toString()}>
             <strong>
               #{String(item.nonce)} · {formatTokenAmount(item.amount)} USDC
             </strong>
             <p className="address">{item.recipient}</p>
-            <p>
-              {status === "expired"
-                ? "Expired"
-                : status === "waiting"
-                  ? `Ready in ${item.readyAt - snapshot.now}s`
-                  : `Ready · expires in ${item.expiresAt - snapshot.now}s`}
-            </p>
+            <p>{statusText}</p>
             {index === 0 ? (
               <div className="queue-actions">
                 <button disabled={status !== "ready"} onClick={() => void execute(item)}>

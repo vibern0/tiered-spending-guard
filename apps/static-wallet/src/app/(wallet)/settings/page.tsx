@@ -2,8 +2,15 @@
 
 import Link from "next/link";
 import { useWallet } from "../../../wallet-session/WalletProvider";
+import type { WalletStatus } from "../../../wallet-session/startup";
 import { WalletAddress } from "../../../components/WalletAddress";
 import { ProtectionSetup } from "./ProtectionSetup";
+
+const protectionStatus: Partial<Record<WalletStatus, string>> = {
+  preview: "Both guard slots match. Refresh onchain status for full verification.",
+  enabled: "Enabled · verified onchain",
+  ordinary: "Off · your Safe currently has no spending limits",
+};
 
 export default function SettingsPage() {
   const { network, wallet, record, state, busy, enableProtection } = useWallet();
@@ -23,6 +30,8 @@ export default function SettingsPage() {
     );
   }
 
+  const status = state && protectionStatus[state];
+
   return (
     <>
       <h1>Settings</h1>
@@ -33,15 +42,7 @@ export default function SettingsPage() {
         transfers
       </p>
       <p className="address">{wallet?.manifest.token}</p>
-      <p>
-        {state === "preview"
-          ? "Both guard slots match. Refresh onchain status for full verification."
-          : state === "enabled"
-            ? "Enabled · verified onchain"
-            : state === "ordinary"
-              ? "Off · your Safe currently has no spending limits"
-              : "Not verified"}
-      </p>
+      <p>{status ?? "Not verified"}</p>
       <dl>
         <div>
           <dt>One passkey</dt>

@@ -76,12 +76,11 @@ export async function startWallet(
     try {
       const [state, balance] = await wallet.open(record);
       initial.state = state;
-      initial.balance =
-        state === "preview"
-          ? await readDisplayBalance(wallet, record)
-          : balance === undefined
-            ? undefined
-            : formatTokenAmount(balance);
+      if (state === "preview") {
+        initial.balance = await readDisplayBalance(wallet, record);
+      } else {
+        initial.balance = balance === undefined ? undefined : formatTokenAmount(balance);
+      }
     } catch (error) {
       initial.problem = walletError(error);
     }

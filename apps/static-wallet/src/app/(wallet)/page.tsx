@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { WalletStatus as WalletSessionStatus } from "../../wallet-session/startup";
 import { useWallet } from "../../wallet-session/WalletProvider";
 import { ReconnectWallet } from "./ReconnectWallet";
 import { WalletStatus } from "./WalletStatus";
@@ -31,16 +32,39 @@ export default function WalletPage() {
     <>
       <h1>Your wallet</h1>
       <WalletStatus safe={record.safe} state={state} balance={balance} />
-      {state === "ordinary" && (
-        <Link className="text" href="/settings">
-          Set up protection
-        </Link>
-      )}
-      {state === "undeployed" && (
-        <button disabled={disabled || !!record.pending} onClick={() => void createWallet()}>
-          Finish creating wallet
-        </button>
-      )}
+      <WalletAction
+        state={state}
+        disabled={disabled || !!record.pending}
+        onCreate={() => void createWallet()}
+      />
     </>
   );
+}
+
+function WalletAction({
+  state,
+  disabled,
+  onCreate,
+}: {
+  state: WalletSessionStatus | undefined;
+  disabled: boolean;
+  onCreate: () => void;
+}) {
+  if (state === "ordinary") {
+    return (
+      <Link className="text" href="/settings">
+        Set up protection
+      </Link>
+    );
+  }
+
+  if (state === "undeployed") {
+    return (
+      <button disabled={disabled} onClick={onCreate}>
+        Finish creating wallet
+      </button>
+    );
+  }
+
+  return null;
 }
