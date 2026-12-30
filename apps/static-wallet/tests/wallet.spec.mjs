@@ -64,6 +64,42 @@ async function virtualPasskeys(page) {
   };
 }
 
+test.beforeEach(async ({ context }) => {
+  await context.route("**/api/sepolia/**", (route) => route.abort());
+});
+
+test("local wallet routes share startup and ignore the network query", async ({ page }) => {
+  const manifests = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === "/local.json" || path === "/api/sepolia/config") manifests.push(path);
+  });
+  await page.goto("/?network=sepolia");
+  await expect.poll(() => manifests[0]).toBe("/local.json");
+  await expect(page.getByRole("button", { name: "Create wallet" })).toBeEnabled();
+  await expect(page.getByRole("combobox", { name: "Network" })).toHaveCount(0);
+  const startup = [...manifests];
+  expect(new Set(startup)).toEqual(new Set(["/local.json"]));
+
+  for (const [name, path, heading] of [
+    ["Send", "/send", "Send USDC"],
+    ["Settings", "/settings", "Settings"],
+    ["Wallet", "/", "Get started"],
+  ]) {
+    const link = page.getByRole("link", { name, exact: true });
+    await expect(link).toHaveAttribute("href", path);
+    await link.click();
+    await expect(page).toHaveURL(new URL(path, page.url()).href);
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+  }
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "Create wallet" })).toBeEnabled();
+  expect(manifests).toEqual(startup);
+});
+
 test("create a Safe, enable protection, spend, queue, cancel and execute with sponsored gas", async ({
   page,
   request,
@@ -80,6 +116,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   expect(await chain.readContract({ ...tokenMetadata, functionName: "symbol" })).toBe("USDC");
   const keys = await virtualPasskeys(page);
   const button = (name) => page.getByRole("button", { name, exact: true });
+  const link = (name) => page.getByRole("link", { name, exact: true });
   const amount = page.getByLabel("Amount (USDC)");
   const queue = page.getByRole("region", { name: "Withdrawal queue" });
   const entry = (n) => queue.getByRole("article").filter({ hasText: `#${n} · 20 USDC` });
@@ -119,7 +156,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     await balance("0", "0");
   });
   await test.step("Enroll the secondary and enable the same guard in both Safe slots", async () => {
-    await button("Settings").click();
+    await link("Settings").click();
     await page.getByLabel("Approved USDC recipient").fill(recipient);
     await button("Add recipient").click();
     const extra = page.getByLabel("Approved USDC recipient 2");
@@ -178,7 +215,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     await page.unroute(config.rpcUrl + "/", interrupt);
     expect(await guardSlots()).toEqual([zeroAddress, zeroAddress]);
     await page.reload();
-    await button("Settings").click();
+    await expect(link("Settings")).toHaveAttribute("aria-current", "page");
     await expect(button("Download unsigned deployments")).toHaveCount(0);
     await button("Continue enabling tiered spending").click();
     await expect(page.getByText(/Enabled · verified onchain/)).toBeVisible();
@@ -209,8 +246,38 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     expect(await chain.getBalance({ address: safe })).toBe(0n);
     expect(keys.enrolled).toHaveLength(2);
     expect(keys.enrolled[0]).not.toBe(keys.enrolled[1]);
-    await button("← Wallet").click();
+    await link("Wallet").click();
     await expect(page.getByText(safe, { exact: true })).toBeVisible();
+  });
+  await test.step("Poll spending on Send and stop when leaving the route", async () => {
+    const selector = toFunctionSelector("spendState(address)").slice(2);
+    let spendingReads = 0;
+    const countSpending = (request) => {
+      if (request.url() !== config.rpcUrl + "/" || request.method() !== "POST") return;
+      const body = request.postDataJSON();
+      if (body?.method === "eth_call" && body.params[0].data.includes(selector)) spendingReads++;
+    };
+    page.on("request", countSpending);
+    try {
+      await link("Send").click();
+      await expect(queue).toBeVisible();
+      await expect.poll(() => spendingReads).toBeGreaterThan(0);
+      const beforeMine = spendingReads;
+      await chain.request({ method: "evm_mine", params: [] });
+      await expect.poll(() => spendingReads).toBeGreaterThan(beforeMine);
+      await link("Settings").click();
+      await expect(queue).toHaveCount(0);
+      const afterLeave = spendingReads;
+      await chain.request({ method: "evm_mine", params: [] });
+      // Local polls run every 1.5 seconds, even when only the chain block changed.
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      expect(spendingReads).toBe(afterLeave);
+      await link("Send").click();
+      await expect(queue).toBeVisible();
+      await expect.poll(() => spendingReads).toBeGreaterThan(afterLeave);
+    } finally {
+      page.off("request", countSpending);
+    }
   });
   await amount.fill("0.0000001");
   await expect(button("Send USDC")).toBeDisabled();
@@ -249,23 +316,77 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
       await expect(page.getByText("EntryPoint operation hash mismatch.")).toBeVisible();
     });
     await page.unroute(config.rpcUrl + "/", mismatch);
+    await expect(button("Send USDC")).toBeEnabled();
+    await expect(destination).toHaveValue(unlisted);
+    await expect(amount).toHaveValue("1");
     expect(submissions).toBe(0);
     expect(await tokenBalance(unlisted)).toBe(initial);
   });
-  for (const [value, ids, baseUsed, totalUsed] of [
-    ["1", [primary], "1", "1"],
-    ["9.1", [primary, secondary], "10", "10.1"],
-  ]) {
-    await test.step(`Send ${value} USDC with ${ids.length} passkey approval(s)`, async () => {
-      await amount.fill(value);
-      await keys.confirm(ids, async () => {
+  await test.step("Preserve a submitted transfer across navigation, tabs and reload", async () => {
+    const storageKey = "static-vault.local.v2:" + config.rpcUrl;
+    const pending = () =>
+      page.evaluate((key) => JSON.parse(localStorage.getItem(key))?.pending?.hash, storageKey);
+    let withheld = 0;
+    let submissions = 0;
+    const holdReceipt = async (route) => {
+      const body = route.request().postDataJSON();
+      if (body?.method === "eth_sendUserOperation") submissions++;
+      if (body?.method !== "eth_getUserOperationReceipt") return route.continue();
+      const response = await route.fetch();
+      const receipt = await response.json();
+      if (receipt.result) withheld++;
+      return route.fulfill({ json: { ...receipt, result: null } });
+    };
+    await page.route(config.rpcUrl + "/", holdReceipt);
+    const other = await page.context().newPage();
+    try {
+      await other.goto("/");
+      await expect(other.getByText("Tiered spending enabled")).toBeVisible();
+      await page.bringToFront();
+      await amount.fill("1");
+      await destination.fill(unlisted);
+      await keys.confirm([primary], async () => {
         await button("Send USDC").click();
-        await expect(page.getByText(`Sent ${value} USDC to`, { exact: false })).toBeVisible();
+        await expect.poll(() => withheld).toBeGreaterThan(0);
       });
-      await expect(page.getByText(`${baseUsed} / 10 USDC`, { exact: true })).toBeVisible();
-      await expect(page.getByText(`${totalUsed} / 30 USDC`, { exact: true })).toBeVisible();
+      const hash = await pending();
+      expect(hash).toMatch(/^0x[0-9a-f]{64}$/i);
+      await link("Settings").click();
+      await expect(page.getByText(hash, { exact: true })).toBeVisible();
+      expect(await pending()).toBe(hash);
+      const acquired = await other.evaluate(() =>
+        navigator.locks.request("static-vault.local.v2", { ifAvailable: true }, Boolean),
+      );
+      expect(acquired).toBe(false);
+      await link("Send").click();
+      await expect(button("Send USDC")).toBeDisabled();
+      await page.reload();
+      await expect(page.getByText(/Submission is still unresolved/)).toBeVisible();
+      await expect(page.getByText(hash, { exact: true })).toBeVisible();
+      await expect(button("Log out")).toBeDisabled();
+      expect(await pending()).toBe(hash);
+      expect(submissions).toBe(1);
+    } finally {
+      await other.close();
+      await page.unroute(config.rpcUrl + "/", holdReceipt);
+    }
+    await link("Wallet").click();
+    await button("Refresh onchain status").click();
+    await expect.poll(pending).toBeUndefined();
+    await link("Send").click();
+    await expect(page.getByText("1 / 10 USDC", { exact: true })).toBeVisible();
+    await expect(page.getByText("1 / 30 USDC", { exact: true })).toBeVisible();
+  });
+  await test.step("Send 9.1 USDC with both passkeys", async () => {
+    await destination.fill(unlisted);
+    await amount.fill("9.1");
+    await keys.confirm([primary, secondary], async () => {
+      await button("Send USDC").click();
+      await expect(page.getByText("Sent 9.1 USDC to", { exact: false })).toBeVisible();
     });
-  }
+    await expect(page.getByText("10 / 10 USDC", { exact: true })).toBeVisible();
+    await expect(page.getByText("10.1 / 30 USDC", { exact: true })).toBeVisible();
+  });
   expect(await tokenBalance(unlisted)).toBe(initial + parseUnits("10.1", 6));
   await amount.fill("20");
   await expect(button("Queue USDC")).toBeDisabled();
@@ -350,14 +471,15 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     expect(await chain.getBalance({ address: safe })).toBe(0n);
   });
   await test.step("Log out, reject a forged file and reconnect with the primary passkey", async () => {
+    await link("Wallet").click();
     await page.evaluate(() => {
       sessionStorage.setItem("temporary", "test");
       localStorage.setItem("other", "test");
       document.cookie = "temporary=test; path=/";
     });
     const other = await page.context().newPage();
-    await other.goto("/");
-    await expect(other.getByText("Tiered spending enabled")).toBeVisible();
+    await other.goto("/send");
+    await expect(other.getByLabel("Amount (USDC)")).toBeVisible();
     await button("Log out").click();
     const download = page.waitForEvent("download");
     await button("Download reconnect file").click();
@@ -365,6 +487,8 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     const backup = JSON.parse(buffer.toString());
     expect(backup.wallets[0].safe).toBe(safe);
     await button("Clear site data and log out").click();
+    await expect(other.getByLabel("Amount (USDC)")).toHaveCount(0);
+    await other.getByRole("link", { name: "Wallet", exact: true }).click();
     await expect(other.getByRole("button", { name: "Connect existing wallet" })).toBeEnabled();
     await other.close();
     await expect(button("Connect existing wallet")).toBeEnabled();
@@ -405,6 +529,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
       await expect(page.getByText("Tiered spending enabled")).toBeVisible();
     });
     await expect(page.getByText(safe, { exact: true })).toBeVisible();
+    await link("Send").click();
     await expect(button("Send USDC")).toBeEnabled();
     expect(keys.enrolled).toHaveLength(2);
   });

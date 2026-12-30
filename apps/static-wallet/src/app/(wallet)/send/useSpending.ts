@@ -1,24 +1,28 @@
-import { useEffect, useState } from "react";
-import { dayStart, nextSpendingCheck } from "../lib/transfer";
-import type { Wallet, WalletRecord } from "../lib/wallet";
+import { useEffect, useMemo, useState } from "react";
+import { dayStart, nextSpendingCheck } from "../../../lib/transfer";
+import type { Wallet, WalletRecord } from "../../../lib/wallet";
 
-type Snapshot = Awaited<ReturnType<Wallet["spending"]>> & { now: bigint };
+export type SpendingSnapshot = Awaited<ReturnType<Wallet["spending"]>> & { now: bigint };
 export function useSpending(
-  wallet: Wallet | undefined,
+  wallet: Pick<Wallet, "manifest" | "components" | "client" | "spending"> | undefined,
   record: WalletRecord | null,
   active: boolean,
 ) {
-  const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [problem, setProblem] = useState("");
+  const source = useMemo(
+    () => (wallet && record && active ? { wallet, record } : undefined),
+    [wallet, record, active],
+  );
+  const [result, setResult] = useState<{
+    source: NonNullable<typeof source>;
+    snapshot?: SpendingSnapshot;
+    problem?: string;
+  }>();
   useEffect(() => {
+    if (!source) return;
+    const current = source;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Invalidate the previous wallet's snapshot before polling.
-    setSnapshot(undefined);
-    setProblem("");
-    if (!wallet || !record || !active) return;
-    const w = wallet,
-      r = record;
+    const { wallet: w, record: r } = current;
     const local = w.manifest.chainId === 31337;
     let components: Awaited<ReturnType<Wallet["components"]>> | undefined;
     let previous = "",
@@ -45,8 +49,7 @@ export function useSpending(
           previous = key;
         }
         if (!stopped) {
-          setSnapshot({ ...values, now });
-          setProblem("");
+          setResult({ source: current, snapshot: { ...values, now } });
           if (!local) {
             const next = nextSpendingCheck(now, values.readyAt, values.queue);
             timer = setTimeout(poll, Math.max(12_000, Number(next - now) * 1000));
@@ -55,12 +58,12 @@ export function useSpending(
       } catch {
         previous = "";
         if (!stopped) {
-          setSnapshot(undefined);
-          setProblem(
-            local
+          setResult({
+            source: current,
+            problem: local
               ? "Could not verify spending and queue data. Retrying…"
               : "Could not verify spending and queue data. Wait a moment, then refresh onchain status.",
-          );
+          });
         }
       } finally {
         if (local && !stopped) timer = setTimeout(poll, 1500);
@@ -71,6 +74,8 @@ export function useSpending(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [wallet, record, active]);
-  return { snapshot, problem };
+  }, [source]);
+  // Only render results from the current polling cycle, even before effect cleanup.
+  if (!result || result.source !== source) return {};
+  return { snapshot: result.snapshot, problem: result.problem };
 }

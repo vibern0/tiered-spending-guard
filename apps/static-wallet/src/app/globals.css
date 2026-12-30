@@ -35,22 +35,20 @@ header {
   border-radius: 5px;
   color: #5e6b5e;
 }
-.network-picker {
+.wallet-nav {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: #68736c;
-  font-size: 11px;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-bottom: 16px;
 }
-.network-picker select {
-  max-width: 132px;
-  padding: 6px 7px;
-  border: 1px solid #a1ada4;
-  border-radius: 6px;
-  background: white;
-  color: #314638;
-  font: inherit;
+.wallet-nav a {
+  color: #456950;
+  font-size: 14px;
+  text-underline-offset: 4px;
+}
+.wallet-nav a[aria-current="page"] {
+  color: #24352d;
+  font-weight: 600;
 }
 .card {
   background: #fff;
@@ -58,12 +56,6 @@ header {
   border-radius: 20px;
   padding: 32px;
   box-shadow: 0 5px 24px #20352005;
-}
-.top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
 }
 h1 {
   font-weight: 500;
@@ -185,11 +177,6 @@ footer {
   }
   .badge {
     margin-left: auto;
-  }
-  .network-picker {
-    width: 100%;
-    justify-content: flex-end;
-    order: 3;
   }
   main {
     margin: 30px auto;

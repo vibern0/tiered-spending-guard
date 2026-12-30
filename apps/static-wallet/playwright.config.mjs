@@ -16,7 +16,7 @@ export default defineConfig({
     command: [
       "./node_modules/.bin/hardhat compile",
       "node ../../apps/static-wallet/scripts/artifacts.cjs",
-      "node -r ts-node/register/transpile-only scripts/static-wallet/local.cjs --wallet --e2e",
+      "env -u IS_SEPOLIA_TESTNET node -r ts-node/register/transpile-only scripts/static-wallet/local.cjs --wallet --e2e",
     ].join(" && "),
     cwd: resolve(import.meta.dirname, "../../packages/core"),
     env: {

@@ -53,7 +53,7 @@ export function readReconnectFile(text: string, chainId: number) {
 
 /**
  * Checks that the backup still matches saved wallets, calls the logout endpoint, and clears browser data.
- * Reloads the current page with Sepolia selection preserved when present.
+ * Reloads the current wallet route.
  */
 export async function clearSiteData(backup: string) {
   if (backup !== reconnectFile())
@@ -69,8 +69,5 @@ export async function clearSiteData(backup: string) {
     const name = cookie.split("=")[0].trim();
     if (name) document.cookie = name + "=; Max-Age=0; Path=/";
   }
-  location.replace(
-    location.pathname +
-      (new URLSearchParams(location.search).get("network") === "sepolia" ? "?network=sepolia" : ""),
-  );
+  location.replace(location.pathname);
 }
