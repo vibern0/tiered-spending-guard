@@ -30,3 +30,9 @@ pnpm wallet:test
 For manual Sepolia testing, follow the [static wallet guide](apps/static-wallet/README.md#manual-sepolia-test). Use a fresh, empty Safe, faucet Sepolia ETH, and Circle Sepolia USDC. Keep provider credentials outside the repository. The user performs live passkey submissions.
 
 See the [current codebase map](docs/codebase-map.md), [security call graph](packages/core/docs/security/call-graph.md), and [research and threat model](packages/core/docs/research/2026-09-16-personal-vault-research.md) for boundaries and open gates.
+
+## Exploratory
+
+If Hegotá activates [EIP-7851](https://eips.ethereum.org/EIPS/eip-7851) as drafted, a future vault could use a dedicated account with [EIP-7702](https://eips.ethereum.org/EIPS/eip-7702) delegation and permanently disable the original ECDSA key's protocol-level authority. A reviewed wallet implementation could enforce the vault policy directly and make Safe optional. Token permits and other contract-level checks of the old key need separate review because EIP-7851 alone leaves those checks in place.
+
+The existing Safe is already a contract. Migration would move assets to the new account through the Safe's existing withdrawal rules. A cutover plan would need to account for daily spend totals and pending withdrawals. Before moving assets, verify passkey-only spending up to X, co-signed spending up to the shared daily limit Y, and a cancellable delay Z above Y. Wallet upgrades and recovery must preserve those rules or follow the vault's delayed maintenance policy.
