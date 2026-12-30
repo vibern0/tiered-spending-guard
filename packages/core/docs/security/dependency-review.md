@@ -1,5 +1,13 @@
 # Security dependency review
 
+## 2026-12-30 static wallet reconnect verifier
+
+The static wallet pins `@simplewebauthn/server` `14.2.1` with integrity `sha512-SXV9oOVsVoS22waxI5QvOVjUSZ+n7BTIbbMkl2MoAJ2D+EoCLaTUOVm454wVScLDmu//H3SpNfvDWrwZfsM2eA==`. The workspace lockfile preserves existing pins and records this version's exact transitive resolutions. The package requires Node 22 or later. This connector and verifier were exercised on Node 24. [npm package](https://www.npmjs.com/package/@simplewebauthn/server/v/14.2.1), [upstream release](https://github.com/MasterKale/SimpleWebAuthn/releases/tag/v14.2.1).
+
+Only the server-side wallet backup routes import the package. They generate discoverable assertion options, encode the existing primary P-256 point to ES256 COSE with the published CBOR helpers, and verify signature, origin, RP ID, challenge, user presence and verification, counter and authenticator backup flags. Zero-to-zero counters are accepted. Nonzero counters must increase. Application checks require a discoverable user handle and unchanged backup eligibility. Storage commits compare the prior independent credential revision, including for zero counters. The application rejects cross-origin assertions even when an authenticator client omits the top origin. [Verifier API](https://simplewebauthn.dev/docs/packages/server), [WebAuthn Level 3](https://www.w3.org/TR/webauthn-3/).
+
+The reviewed upstream advisories concern registration and attestation. The backup routes use assertion verification with an existing key and have no registration or attestation verification call. The dependency has no wallet signing, transaction forwarding, or session authority. Independent application review, hosted runtime qualification, and audit remain open. [Upstream advisories](https://github.com/MasterKale/SimpleWebAuthn/security/advisories).
+
 ## 2026-12-23 ordinary browser flow retirement
 
 `apps/app` and `apps/backend` were removed from the workspace. Their importer blocks were removed from the active `pnpm-lock.yaml`; retained package snapshots preserve existing peer resolutions for the remaining workspaces. Core, SDK, static-wallet, and landing dependency versions remain pinned; no contract artifact, signer library, runtime bytecode anchor, or deployed address changed. Historical dependency entries below describe prior snapshots. The static wallet already imports three SDK encoding subpaths; this removal adds no SDK capability or browser write authority.

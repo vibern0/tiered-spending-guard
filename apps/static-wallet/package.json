@@ -17,6 +17,7 @@
     "smoke": "npm test"
   },
   "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
     "@tiered-spending-guard/sdk": "workspace:*",
     "next": "16.5.2",
     "react": "19.3.0",
