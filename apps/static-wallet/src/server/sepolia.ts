@@ -29,15 +29,31 @@ const hashes = {
   tokenImplementation: "0xf4898b096a273d86cda13cce6503404da4005565fae6026a94919b231229d85b",
 } as const;
 const readMethods = new Set([
-  "eth_chainId", "eth_blockNumber", "eth_getCode", "eth_call", "eth_getBalance",
-  "eth_getStorageAt", "eth_getTransactionCount", "eth_estimateGas", "eth_getLogs",
-  "eth_getTransactionReceipt", "eth_getBlockByHash", "eth_getBlockByNumber",
-  "eth_gasPrice", "eth_maxPriorityFeePerGas", "eth_feeHistory", "eth_getProof",
+  "eth_chainId",
+  "eth_blockNumber",
+  "eth_getCode",
+  "eth_call",
+  "eth_getBalance",
+  "eth_getStorageAt",
+  "eth_getTransactionCount",
+  "eth_estimateGas",
+  "eth_getLogs",
+  "eth_getTransactionReceipt",
+  "eth_getBlockByHash",
+  "eth_getBlockByNumber",
+  "eth_gasPrice",
+  "eth_maxPriorityFeePerGas",
+  "eth_feeHistory",
+  "eth_getProof",
 ]);
 const bundlerMethods = new Set([
-  "eth_supportedEntryPoints", "eth_getUserOperationReceipt", "eth_getUserOperationByHash",
-  "eth_estimateUserOperationGas", "eth_sendUserOperation",
-  "pm_getPaymasterStubData", "pm_getPaymasterData",
+  "eth_supportedEntryPoints",
+  "eth_getUserOperationReceipt",
+  "eth_getUserOperationByHash",
+  "eth_estimateUserOperationGas",
+  "eth_sendUserOperation",
+  "pm_getPaymasterStubData",
+  "pm_getPaymasterData",
 ]);
 const paymasterMethods = new Set(["pm_getPaymasterStubData", "pm_getPaymasterData"]);
 const rpcMethods = new Set([...readMethods, ...bundlerMethods]);
@@ -54,7 +70,10 @@ function upstream(name: string) {
   const value = required(name);
   if (!URL.canParse(value)) throw new ConfigurationError(`Invalid URL for ${name}.`);
   const url = new URL(value);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+  if (
+    url.protocol !== "https:" &&
+    !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+  )
     throw new ConfigurationError(`${name} must use HTTPS (or a local development endpoint).`);
   return url.toString();
 }
@@ -63,11 +82,14 @@ function configuration() {
   const rpcEndpoint = upstream("STATIC_WALLET_SEPOLIA_RPC_URL");
   const bundlerEndpoint = upstream("STATIC_WALLET_SEPOLIA_BUNDLER_URL");
   // Pimlico EntryPoint 0.7 on Sepolia, verified at finalized block 0xbc76b6.
-  const custom = process.env.STATIC_WALLET_SEPOLIA_PAYMASTER_ADDRESS !== undefined ||
+  const custom =
+    process.env.STATIC_WALLET_SEPOLIA_PAYMASTER_ADDRESS !== undefined ||
     process.env.STATIC_WALLET_SEPOLIA_PAYMASTER_RUNTIME_HASH !== undefined;
-  const paymaster = custom ? required("STATIC_WALLET_SEPOLIA_PAYMASTER_ADDRESS")
+  const paymaster = custom
+    ? required("STATIC_WALLET_SEPOLIA_PAYMASTER_ADDRESS")
     : "0x777777777777AeC03fd955926DbF81597e66834C";
-  const paymasterHash = custom ? required("STATIC_WALLET_SEPOLIA_PAYMASTER_RUNTIME_HASH")
+  const paymasterHash = custom
+    ? required("STATIC_WALLET_SEPOLIA_PAYMASTER_RUNTIME_HASH")
     : "0x337b6e1b6c2167c0528c5240c028ead407c673595b2820029b69741b76d98fbc";
   const sponsorshipPolicyId = required("STATIC_WALLET_SEPOLIA_SPONSORSHIP_POLICY_ID");
   const recipient = process.env.STATIC_WALLET_SEPOLIA_RECIPIENT?.trim() || undefined;
@@ -97,10 +119,13 @@ function configuration() {
 }
 
 function errorResponse(id: unknown, status: number, code: number, message: string) {
-  return Response.json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } }, {
-    status,
-    headers: { "cache-control": "no-store" },
-  });
+  return Response.json(
+    { jsonrpc: "2.0", id: id ?? null, error: { code, message } },
+    {
+      status,
+      headers: { "cache-control": "no-store" },
+    },
+  );
 }
 
 export function getSepoliaManifest() {
@@ -116,7 +141,12 @@ export async function forwardSepoliaRpc(request: Request) {
     const requestProtocol = forwardedProtocol
       ? `${forwardedProtocol}:`
       : new URL(request.url).protocol;
-    if (!requestOrigin || !host || requestOrigin.host.toLowerCase() !== host || requestOrigin.protocol !== requestProtocol)
+    if (
+      !requestOrigin ||
+      !host ||
+      requestOrigin.host.toLowerCase() !== host ||
+      requestOrigin.protocol !== requestProtocol
+    )
       return errorResponse(null, 403, -32600, "Same-origin wallet requests only");
   } catch {
     return errorResponse(null, 403, -32600, "Same-origin wallet requests only");
@@ -149,25 +179,38 @@ export async function forwardSepoliaRpc(request: Request) {
     return errorResponse(null, 400, -32700, "Invalid request body");
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- The parsed payload is checked below before forwarding.
   let body: any;
-  try { body = JSON.parse(raw); } catch { return errorResponse(null, 400, -32700, "Invalid JSON"); }
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return errorResponse(null, 400, -32700, "Invalid JSON");
+  }
   if (Array.isArray(body)) {
     if (!body.length || body.length > 64)
       return errorResponse(null, 400, -32600, "Invalid read batch size");
     const ids = new Set<number>();
     for (const item of body) {
-      if (item?.jsonrpc !== "2.0" || !readMethods.has(item.method) ||
-          !Number.isSafeInteger(item.id) || ids.has(item.id) ||
-          (item.params !== undefined && !Array.isArray(item.params)))
+      if (
+        item?.jsonrpc !== "2.0" ||
+        !readMethods.has(item.method) ||
+        !Number.isSafeInteger(item.id) ||
+        ids.has(item.id) ||
+        (item.params !== undefined && !Array.isArray(item.params))
+      )
         return errorResponse(null, 400, -32600, "Invalid read batch");
       ids.add(item.id);
       item.params ??= [];
     }
     // A single JSON-RPC error cannot be correlated to a batch by the client.
     const batchError = (status: number, code: number, message: string) =>
-      Response.json([...ids].map(id => ({ jsonrpc: "2.0", id, error: { code, message } })), {
-        status, headers: { "cache-control": "no-store" },
-      });
+      Response.json(
+        [...ids].map((id) => ({ jsonrpc: "2.0", id, error: { code, message } })),
+        {
+          status,
+          headers: { "cache-control": "no-store" },
+        },
+      );
     try {
       const { rpcEndpoint } = configuration();
       const replies = [];
@@ -179,11 +222,16 @@ export async function forwardSepoliaRpc(request: Request) {
         for (let attempt = 0; pending.length; attempt++) {
           if (attempt > 1)
             return batchError(429, -32005, "Sepolia read limit reached. Wait before refreshing.");
-          if (start || attempt) await new Promise(resolve => setTimeout(resolve, attempt ? 2200 : 1100));
+          if (start || attempt)
+            await new Promise((resolve) => setTimeout(resolve, attempt ? 2200 : 1100));
           if (request.signal.aborted) throw Error();
           const response = await fetch(rpcEndpoint, {
-            method: "POST", headers: { "content-type": "application/json" },
-            body: JSON.stringify(pending), signal, cache: "no-store", redirect: "error",
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(pending),
+            signal,
+            cache: "no-store",
+            redirect: "error",
           });
           if (response.status === 429) continue;
           if (!response.ok) throw Error();
@@ -193,8 +241,13 @@ export async function forwardSepoliaRpc(request: Request) {
           const seen = new Set<number>();
           for (const result of results) {
             if (result?.code === -32005 && result.id == null) continue;
-            if (result?.jsonrpc !== "2.0" || !missing.has(result.id) || seen.has(result.id) ||
-                (("result" in result) === ("error" in result))) throw Error();
+            if (
+              result?.jsonrpc !== "2.0" ||
+              !missing.has(result.id) ||
+              seen.has(result.id) ||
+              "result" in result === "error" in result
+            )
+              throw Error();
             seen.add(result.id);
             if (result.error?.code === -32005) continue;
             missing.delete(result.id);
@@ -209,32 +262,80 @@ export async function forwardSepoliaRpc(request: Request) {
     }
   }
   // viem omits params for reads that take no arguments.
-  if (body?.params === undefined && ["eth_chainId", "eth_blockNumber", "eth_gasPrice", "eth_maxPriorityFeePerGas", "eth_supportedEntryPoints"].includes(body?.method))
+  if (
+    body?.params === undefined &&
+    [
+      "eth_chainId",
+      "eth_blockNumber",
+      "eth_gasPrice",
+      "eth_maxPriorityFeePerGas",
+      "eth_supportedEntryPoints",
+    ].includes(body?.method)
+  )
     body.params = [];
-  if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string" || !Array.isArray(body.params))
+  if (
+    !body ||
+    body.jsonrpc !== "2.0" ||
+    typeof body.method !== "string" ||
+    !Array.isArray(body.params)
+  )
     return errorResponse(body?.id, 400, -32600, "Invalid JSON-RPC request");
   if (!rpcMethods.has(body.method))
     return errorResponse(body.id, 403, -32601, "Method is not available through the wallet server");
 
   let config: ReturnType<typeof configuration>;
-  try { config = configuration(); } catch {
-    return errorResponse(body.id, 503, -32000, "Sepolia provider is not configured on this wallet server");
+  try {
+    config = configuration();
+  } catch {
+    return errorResponse(
+      body.id,
+      503,
+      -32000,
+      "Sepolia provider is not configured on this wallet server",
+    );
   }
   if (["eth_sendUserOperation", "eth_estimateUserOperationGas"].includes(body.method)) {
-    if (body.params.length !== 2 || typeof body.params[1] !== "string" || body.params[1].toLowerCase() !== entryPoint.toLowerCase())
+    if (
+      body.params.length !== 2 ||
+      typeof body.params[1] !== "string" ||
+      body.params[1].toLowerCase() !== entryPoint.toLowerCase()
+    )
       return errorResponse(body.id, 400, -32602, "EntryPoint does not match the pinned profile");
   }
   if (paymasterMethods.has(body.method)) {
     let requestedChain: bigint;
-    try { requestedChain = BigInt(body.params[2]); } catch { requestedChain = 0n; }
-    if (typeof body.params[1] !== "string" || body.params[1].toLowerCase() !== entryPoint.toLowerCase() || requestedChain !== BigInt(chainId))
-      return errorResponse(body.id, 400, -32602, "Sponsorship request does not match Sepolia profile");
+    try {
+      requestedChain = BigInt(body.params[2]);
+    } catch {
+      requestedChain = 0n;
+    }
+    if (
+      typeof body.params[1] !== "string" ||
+      body.params[1].toLowerCase() !== entryPoint.toLowerCase() ||
+      requestedChain !== BigInt(chainId)
+    )
+      return errorResponse(
+        body.id,
+        400,
+        -32602,
+        "Sponsorship request does not match Sepolia profile",
+      );
     if (body.params.length !== 4)
       return errorResponse(body.id, 400, -32602, "Sponsorship policy context is required");
     const context = body.params[3];
-    if (!context || typeof context !== "object" || Array.isArray(context) ||
-      (context.sponsorshipPolicyId !== undefined && context.sponsorshipPolicyId !== config.sponsorshipPolicyId))
-      return errorResponse(body.id, 400, -32602, "Sponsorship policy does not match the pinned profile");
+    if (
+      !context ||
+      typeof context !== "object" ||
+      Array.isArray(context) ||
+      (context.sponsorshipPolicyId !== undefined &&
+        context.sponsorshipPolicyId !== config.sponsorshipPolicyId)
+    )
+      return errorResponse(
+        body.id,
+        400,
+        -32602,
+        "Sponsorship policy does not match the pinned profile",
+      );
     body.params[3] = { sponsorshipPolicyId: config.sponsorshipPolicyId };
   }
 

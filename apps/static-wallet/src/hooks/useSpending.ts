@@ -13,6 +13,7 @@ export function useSpending(
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Invalidate the previous wallet's snapshot before polling.
     setSnapshot(undefined);
     setProblem("");
     if (!wallet || !record || !active) return;
@@ -55,8 +56,11 @@ export function useSpending(
         previous = "";
         if (!stopped) {
           setSnapshot(undefined);
-          setProblem(local ? "Could not verify spending and queue data. Retrying…"
-            : "Could not verify spending and queue data. Wait a moment, then refresh onchain status.");
+          setProblem(
+            local
+              ? "Could not verify spending and queue data. Retrying…"
+              : "Could not verify spending and queue data. Wait a moment, then refresh onchain status.",
+          );
         }
       } finally {
         if (local && !stopped) timer = setTimeout(poll, 1500);

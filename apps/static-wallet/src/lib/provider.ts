@@ -27,8 +27,7 @@ export function providerFields(
         ];
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input)) {
-    if (!allowed.includes(key))
-      throw Error(`Unexpected provider field: ${key}`);
+    if (!allowed.includes(key)) throw Error(`Unexpected provider field: ${key}`);
     if (["isFinal", "sponsor"].includes(key)) continue;
     if (key === "paymaster") {
       if (
@@ -39,11 +38,7 @@ export function providerFields(
         throw Error("Unexpected sponsor.");
       out[key] = value;
     } else if (key === "paymasterData") {
-      if (
-        typeof value !== "string" ||
-        !/^0x(?:[\da-f]{2})*$/i.test(value) ||
-        value.length > 8194
-      )
+      if (typeof value !== "string" || !/^0x(?:[\da-f]{2})*$/i.test(value) || value.length > 8194)
         throw Error("Invalid sponsor data.");
       out[key] = value;
     } else {
@@ -57,9 +52,7 @@ export function providerFields(
   }
   if (
     kind === "gas" &&
-    !["callGasLimit", "verificationGasLimit", "preVerificationGas"].every(
-      (k) => k in out,
-    )
+    !["callGasLimit", "verificationGasLimit", "preVerificationGas"].every((k) => k in out)
   )
     throw Error("Incomplete gas estimate.");
   if (kind !== "gas") {
@@ -91,9 +84,7 @@ export function verificationGasForPasskey(
   chainId: number,
   deployedSafe: boolean,
 ): bigint {
-  return chainId === 11155111 && deployedSafe && estimate < 650_000n
-    ? 650_000n
-    : estimate;
+  return chainId === 11155111 && deployedSafe && estimate < 650_000n ? 650_000n : estimate;
 }
 
 // Safe4337InstantRouter validates real passkeys during validation AND execution.

@@ -10,7 +10,12 @@ export async function GET() {
     });
   } catch (error) {
     return Response.json(
-      { error: error instanceof ConfigurationError ? error.message : "Sepolia server configuration is unavailable." },
+      {
+        error:
+          error instanceof ConfigurationError
+            ? error.message
+            : "Sepolia server configuration is unavailable.",
+      },
       { status: 503, headers: { "cache-control": "no-store" } },
     );
   }

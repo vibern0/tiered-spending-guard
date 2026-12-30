@@ -12,8 +12,7 @@ export function tokenAmount(text: string) {
   return amount;
 }
 
-export const formatTokenAmount = (amount: bigint) =>
-  formatUnits(amount, decimals);
+export const formatTokenAmount = (amount: bigint) => formatUnits(amount, decimals);
 
 export type Spend = readonly [bigint, bigint, bigint];
 export const dayStart = (timestamp: bigint) => timestamp - (timestamp % 86400n);
@@ -23,10 +22,7 @@ export function dailyUsage([window, , instantSpent]: Spend, timestamp: bigint) {
   return { onePasskey: combined < X ? combined : X, combined };
 }
 
-export function transferTier(
-  amount: bigint,
-  { combined }: { combined: bigint },
-) {
+export function transferTier(amount: bigint, { combined }: { combined: bigint }) {
   const total = combined + amount;
   if (total > Y) return "delayed";
   return total <= X ? "base" : "step-up";
@@ -38,7 +34,7 @@ export function nextSpendingCheck(
   queue: { readyAt: bigint; expiresAt: bigint }[],
 ) {
   let next = dayStart(now) + 86400n;
-  for (const time of [...readyAt, ...queue.flatMap(q => [q.readyAt, q.expiresAt + 1n])])
+  for (const time of [...readyAt, ...queue.flatMap((q) => [q.readyAt, q.expiresAt + 1n])])
     if (time > now && time < next) next = time;
   return next;
 }

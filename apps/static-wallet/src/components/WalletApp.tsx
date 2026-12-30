@@ -31,23 +31,22 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
   const [state, setState] = useState<WalletState | "preview">();
   const showSpending = state === "enabled" || state === "preview";
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(selectedNetwork === "local" ? "Connecting to local research chain…" : "Connecting to Sepolia testnet…");
+  const [message, setMessage] = useState(
+    selectedNetwork === "local"
+      ? "Connecting to local research chain…"
+      : "Connecting to Sepolia testnet…",
+  );
   const [error, setError] = useState("");
   const [recipient, setRecipient] = useState("");
   const [draft, setDraft] = useState([""]);
   const approved = record?.recipients ?? draft;
-  const recipientProblem = record && state === "ordinary"
-    ? listError(approved, record.safe)
-    : "";
+  const recipientProblem = record && state === "ordinary" ? listError(approved, record.safe) : "";
   const [amount, setAmount] = useState("1");
   const [confirmation, setConfirmation] = useState("");
   const [settings, setSettings] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Read the browser-only URL after hydration.
   useEffect(() => setSettings(location.hash === "#settings"), []);
-  const { snapshot, problem } = useSpending(
-    wallet,
-    record,
-    showSpending && !busy,
-  );
+  const { snapshot, problem } = useSpending(wallet, record, showSpending && !busy);
   let tier: ReturnType<typeof transferTier> | undefined;
   if (snapshot) {
     try {
@@ -56,17 +55,19 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
       /* Incomplete amount while typing. */
     }
   }
-  const index = approved.findIndex(address => same(address, recipient));
+  const index = approved.findIndex((address) => same(address, recipient));
   const readyAt = snapshot?.readyAt[index];
-  const sendProblem = record && showSpending && (
-    recipientError(recipient, record.safe) ||
-    (tier === "delayed" && index < 0
-      ? "Choose an approved withdrawal address from Settings."
-      : tier === "delayed" && snapshot && (!readyAt || snapshot.now < readyAt)
-        ? "Delayed withdrawals require 24 hours of approval. Available " +
-          (readyAt ? new Date(Number(readyAt) * 1000).toLocaleString() : "after verification") + "."
-        : "")
-  );
+  const sendProblem =
+    record &&
+    showSpending &&
+    (recipientError(recipient, record.safe) ||
+      (tier === "delayed" && index < 0
+        ? "Choose an approved withdrawal address from Settings."
+        : tier === "delayed" && snapshot && (!readyAt || snapshot.now < readyAt)
+          ? "Delayed withdrawals require 24 hours of approval. Available " +
+            (readyAt ? new Date(Number(readyAt) * 1000).toLocaleString() : "after verification") +
+            "."
+          : ""));
   useEffect(() => {
     let active = true;
     const onClear = (event: StorageEvent) => {
@@ -90,7 +91,9 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
           if (selectedNetwork === "local")
             throw Error("Start the disposable local chain to connect this wallet.");
           const detail = await response.json().catch(() => null);
-          throw Error(typeof detail?.error === "string" ? detail.error : "Could not load Sepolia settings.");
+          throw Error(
+            typeof detail?.error === "string" ? detail.error : "Could not load Sepolia settings.",
+          );
         }
         const manifest = (await response.json()) as Manifest;
         if (!active) return;
@@ -100,7 +103,8 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
         }
         // Preserve the second Sepolia slot for users who already created it.
         const second = walletStorageKey(manifest, true);
-        const networkKey = localStorage.getItem(second) !== null ? second : walletStorageKey(manifest, false);
+        const networkKey =
+          localStorage.getItem(second) !== null ? second : walletStorageKey(manifest, false);
         setNetworkKey(networkKey);
         const w = new Wallet(
           manifest,
@@ -112,9 +116,7 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
         );
         if (!active) return;
         if (!navigator.locks)
-          throw Error(
-            "This browser cannot safely coordinate wallet changes across tabs.",
-          );
+          throw Error("This browser cannot safely coordinate wallet changes across tabs.");
         await navigator.locks.request(KEY, async () => {
           if (!active) return;
           const scoped = localStorage.getItem(networkKey);
@@ -122,9 +124,7 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
           const stored = parseRecord(raw);
           if (raw && !stored) {
             setWallet(undefined);
-            throw Error(
-              "Saved wallet metadata is invalid. Refusing to create a second wallet.",
-            );
+            throw Error("Saved wallet metadata is invalid. Refusing to create a second wallet.");
           }
           if (scoped === null && stored?.pending)
             throw Error(
@@ -172,9 +172,7 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
     let r = record;
     try {
       if (!navigator.locks)
-        throw Error(
-          "This browser cannot safely coordinate wallet changes across tabs.",
-        );
+        throw Error("This browser cannot safely coordinate wallet changes across tabs.");
       await navigator.locks.request(KEY, async () => {
         const latestRaw = localStorage.getItem(networkKey);
         r = parseRecord(latestRaw);
@@ -182,7 +180,8 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
         if (action === "connect" && candidate) {
           if (latestRaw) throw Error("A wallet is already connected. Refresh this page.");
           const verified = await wallet.inspect(candidate);
-          if (verified === "blocked") throw Error("The wallet does not match the onchain configuration.");
+          if (verified === "blocked")
+            throw Error("The wallet does not match the onchain configuration.");
           await verifyReconnect(candidate.primary);
           wallet.persist(candidate);
           setState(verified);
@@ -192,7 +191,8 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
           setMessage("");
           return;
         }
-        if (record?.safe !== r?.safe) throw Error("Wallet changed in another tab. Reload this page.");
+        if (record?.safe !== r?.safe)
+          throw Error("Wallet changed in another tab. Reload this page.");
         setRecord(r);
         if (action === "create") {
           r ??= await wallet.prepare();
@@ -200,18 +200,13 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
         } else if (action === "enable" && r) {
           await wallet.enable(r, approved);
           setRecipient(approved[0]);
-        }
-        else if (action === "send" && r) {
+        } else if (action === "send" && r) {
           if (!tier) throw Error("Review the amount and current usage first.");
           const result = await wallet.send(r, recipient, amount, tier);
           setConfirmation(
             `${result === "delayed" ? "Queued" : "Sent"} ${amount} USDC to ${recipient}.`,
           );
-        } else if (
-          (action === "cancel" || action === "execute") &&
-          r &&
-          selected
-        ) {
+        } else if ((action === "cancel" || action === "execute") && r && selected) {
           await wallet.manageWithdrawal(r, selected, action);
           setConfirmation(
             `Withdrawal #${selected.nonce} ${action === "cancel" ? "cancelled" : "executed"}.`,
@@ -271,7 +266,9 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
             <option value="sepolia">Sepolia testnet</option>
           </select>
         </label>
-        <span className="badge">{selectedNetwork === "local" ? "LOCAL TESTNET" : "SEPOLIA TESTNET"}</span>
+        <span className="badge">
+          {selectedNetwork === "local" ? "LOCAL TESTNET" : "SEPOLIA TESTNET"}
+        </span>
       </header>
       <section className="card">
         <div className="top">
@@ -293,8 +290,11 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
             <button disabled={!wallet || busy} onClick={() => void run("create")}>
               Create wallet
             </button>
-            <Connect chainId={wallet?.manifest.chainId} disabled={!wallet || busy}
-              connect={candidate => void run("connect", undefined, candidate)} />
+            <Connect
+              chainId={wallet?.manifest.chainId}
+              disabled={!wallet || busy}
+              connect={(candidate) => void run("connect", undefined, candidate)}
+            />
           </div>
         ) : (
           <>
@@ -307,28 +307,31 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
             {!settings || state === "previous" ? (
               <>
                 <div className="balance">
-                  {snapshot?.balance !== undefined ? formatTokenAmount(snapshot.balance) : balance ?? "—"} <span>USDC</span>
+                  {snapshot?.balance !== undefined
+                    ? formatTokenAmount(snapshot.balance)
+                    : (balance ?? "—")}{" "}
+                  <span>USDC</span>
                 </div>
                 <p>
                   {state === "preview"
                     ? "Saved wallet · full verification before signing"
                     : state === "enabled"
-                    ? "Tiered spending enabled"
-                    : state === "ordinary"
-                      ? "Wallet ready · tiered spending is off"
-                      : state === "undeployed"
-                        ? "Creation needs to finish"
-                        : state === "previous"
-                          ? "Previous guard · read-only"
-                        : state === "blocked"
-                          ? "Verification failed · actions locked"
-                          : "Checking wallet…"}
+                      ? "Tiered spending enabled"
+                      : state === "ordinary"
+                        ? "Wallet ready · tiered spending is off"
+                        : state === "undeployed"
+                          ? "Creation needs to finish"
+                          : state === "previous"
+                            ? "Previous guard · read-only"
+                            : state === "blocked"
+                              ? "Verification failed · actions locked"
+                              : "Checking wallet…"}
                 </p>
                 {state === "previous" && (
                   <>
                     <p className="small">
-                      This Safe uses the earlier spending rules. The 24-hour recipient
-                      rule requires a new Safe. Log out to create another wallet.
+                      This Safe uses the earlier spending rules. The 24-hour recipient rule requires
+                      a new Safe. Log out to create another wallet.
                     </p>
                   </>
                 )}
@@ -338,15 +341,11 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
                     <dl className="usage">
                       <div>
                         <dt>One-passkey threshold</dt>
-                        <dd>
-                          {formatTokenAmount(snapshot.onePasskey)} / 10 USDC
-                        </dd>
+                        <dd>{formatTokenAmount(snapshot.onePasskey)} / 10 USDC</dd>
                       </div>
                       <div>
                         <dt>Total instant spending</dt>
-                        <dd>
-                          {formatTokenAmount(snapshot.combined)} / 30 USDC
-                        </dd>
+                        <dd>{formatTokenAmount(snapshot.combined)} / 30 USDC</dd>
                       </div>
                       <div>
                         <dt>Delayed withdrawals executed</dt>
@@ -354,15 +353,12 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
                       </div>
                     </dl>
                     <p className="small">
-                      Resets at 00:00 UTC. Queued withdrawals do not use the
-                      instant allowance.
+                      Resets at 00:00 UTC. Queued withdrawals do not use the instant allowance.
                     </p>
                   </section>
                 )}
                 {showSpending && !snapshot && !busy && (
-                  <p role="status">
-                    {problem || "Reading daily usage and withdrawals…"}
-                  </p>
+                  <p role="status">{problem || "Reading daily usage and withdrawals…"}</p>
                 )}
                 {showSpending && (
                   <form
@@ -373,11 +369,18 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
                   >
                     <label>
                       Recipient
-                      <input required list="withdrawal-addresses" value={recipient} readOnly={busy}
-                        onChange={(e) => setRecipient(e.target.value.trim())} />
+                      <input
+                        required
+                        list="withdrawal-addresses"
+                        value={recipient}
+                        readOnly={busy}
+                        onChange={(e) => setRecipient(e.target.value.trim())}
+                      />
                     </label>
                     <datalist id="withdrawal-addresses">
-                      {approved.map(address => <option key={address} value={address} />)}
+                      {approved.map((address) => (
+                        <option key={address} value={address} />
+                      ))}
                     </datalist>
                     <label>
                       Amount (USDC)
@@ -392,8 +395,8 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
                     {tier === "step-up" && <p>Requires both passkeys.</p>}
                     {tier === "delayed" && (
                       <p>
-                        Both passkeys will queue the full amount. You can
-                        execute it after 120 seconds.
+                        Both passkeys will queue the full amount. You can execute it after 120
+                        seconds.
                       </p>
                     )}
                     {sendProblem && <p role="alert">{sendProblem}</p>}
@@ -411,8 +414,7 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
                       return (
                         <article key={item.nonce.toString()}>
                           <strong>
-                            #{String(item.nonce)} ·{" "}
-                            {formatTokenAmount(item.amount)} USDC
+                            #{String(item.nonce)} · {formatTokenAmount(item.amount)} USDC
                           </strong>
                           <p className="address">{item.recipient}</p>
                           <p>
@@ -430,10 +432,7 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
                               >
                                 Execute withdrawal
                               </button>
-                              <button
-                                disabled={busy}
-                                onClick={() => void run("cancel", item)}
-                              >
+                              <button disabled={busy} onClick={() => void run("cancel", item)}>
                                 Cancel withdrawal
                               </button>
                             </div>
@@ -460,17 +459,20 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
               <>
                 <h2>Smart contracts</h2>
                 <p>
-                  <strong>{selectedNetwork === "local" ? "Local test USDC" : "Sepolia USDC"}</strong> · ERC-20 transfers
+                  <strong>
+                    {selectedNetwork === "local" ? "Local test USDC" : "Sepolia USDC"}
+                  </strong>{" "}
+                  · ERC-20 transfers
                 </p>
                 <p className="address">{wallet?.manifest.token}</p>
                 <p>
                   {state === "preview"
                     ? "Both guard slots match. Refresh onchain status for full verification."
                     : state === "enabled"
-                    ? "Enabled · verified onchain"
-                    : state === "ordinary"
-                      ? "Off · your Safe currently has no spending limits"
-                      : "Not verified"}
+                      ? "Enabled · verified onchain"
+                      : state === "ordinary"
+                        ? "Off · your Safe currently has no spending limits"
+                        : "Not verified"}
                 </p>
                 <dl>
                   <div>
@@ -491,9 +493,8 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
                   </div>
                 </dl>
                 <p className="small">
-                  The onchain guard checks total instant spending for each
-                  token. Any instant send that takes the daily total above 10
-                  USDC requires both passkeys, from any wallet.
+                  The onchain guard checks total instant spending for each token. Any instant send
+                  that takes the daily total above 10 USDC requires both passkeys, from any wallet.
                 </p>
                 {approved.map((address, i) => (
                   <div key={i}>
@@ -505,39 +506,44 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
                         aria-describedby="recipient-help recipient-feedback"
                         value={address}
                         readOnly={busy || state !== "ordinary" || !!record.recipients}
-                        onChange={(e) => setDraft(draft.map((item, j) =>
-                          i === j ? e.target.value.trim() : item))}
+                        onChange={(e) =>
+                          setDraft(draft.map((item, j) => (i === j ? e.target.value.trim() : item)))
+                        }
                       />
                     </label>
                     {i > 0 && state === "ordinary" && !record.recipients && (
-                      <button className="text" disabled={busy}
-                        onClick={() => setDraft(draft.filter((_, j) => i !== j))}>
+                      <button
+                        className="text"
+                        disabled={busy}
+                        onClick={() => setDraft(draft.filter((_, j) => i !== j))}
+                      >
                         Remove recipient {i + 1}
                       </button>
                     )}
                   </div>
                 ))}
                 {state === "ordinary" && !record.recipients && (
-                  <button className="text" disabled={busy}
-                    onClick={() => setDraft([...draft, ""])}>Add recipient</button>
+                  <button className="text" disabled={busy} onClick={() => setDraft([...draft, ""])}>
+                    Add recipient
+                  </button>
                 )}
                 <p className="small" id="recipient-help">
-                  Instant sends can go to any valid address except this Safe.
-                  Delayed withdrawals require 24 hours of approval on this list.
-                  Setup locks the list. Use test addresses you control.
+                  Instant sends can go to any valid address except this Safe. Delayed withdrawals
+                  require 24 hours of approval on this list. Setup locks the list. Use test
+                  addresses you control.
                 </p>
                 <div id="recipient-feedback" aria-live="polite">
                   {recipientProblem && <p className="small">{recipientProblem}</p>}
                 </div>
                 <p className="small">
-                  A distinct secondary passkey is required. It is not another
-                  Safe owner. Separate credentials may still share a device or
-                  sync account. Losing either factor can block future access.
+                  A distinct secondary passkey is required. It is not another Safe owner. Separate
+                  credentials may still share a device or sync account. Losing either factor can
+                  block future access.
                 </p>
                 {state === "ordinary" && (
                   <p className="small">
-                    Setup is sponsored. Approve each step with your passkey.
-                    Keep this Safe empty until protection is verified.
+                    Setup is sponsored. Approve each step with your passkey. Keep this Safe empty
+                    until protection is verified.
                   </p>
                 )}
                 {state === "ordinary" && (
@@ -569,12 +575,14 @@ export default function WalletApp({ selectedNetwork }: { selectedNetwork: "local
         {error && <p role="alert">{error}</p>}
         {record?.pending && (
           <p className="small">
-            Pending operation:{" "}
-            <span className="address">{record.pending.hash}</span>
+            Pending operation: <span className="address">{record.pending.hash}</span>
           </p>
         )}
       </section>
-      <footer>{selectedNetwork === "local" ? "Local chain 31337" : "Ethereum Sepolia · chain 11155111"} · Test USDC only.</footer>
+      <footer>
+        {selectedNetwork === "local" ? "Local chain 31337" : "Ethereum Sepolia · chain 11155111"} ·
+        Test USDC only.
+      </footer>
     </main>
   );
 }

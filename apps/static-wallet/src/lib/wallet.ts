@@ -32,14 +32,7 @@ import {
 import { sepolia } from "viem/chains";
 import artifacts from "./artifacts.json";
 import { operationGas, providerFields, RpcRejection, verificationGasForPasskey } from "./provider";
-import {
-  X,
-  Y,
-  formatTokenAmount,
-  dailyUsage,
-  transferTier,
-  tokenAmount,
-} from "./transfer";
+import { X, Y, formatTokenAmount, dailyUsage, transferTier, tokenAmount } from "./transfer";
 import { encodeGuardContractSignatures } from "@tiered-spending-guard/sdk/signers/guard-signatures";
 import { readQueue, delayedUsage, queueStatus, type Queued } from "./queue";
 import { estimatePasskeySlot, signPasskey } from "./passkey";
@@ -75,11 +68,8 @@ import { encodeCallOnlyBatch } from "@tiered-spending-guard/sdk/topology/multise
 
 type ArtifactName = keyof typeof artifacts;
 const abi = (name: ArtifactName) => artifacts[name].abi as Abi;
-const data = (
-  name: ArtifactName,
-  functionName: string,
-  args: readonly unknown[] = [],
-) => encodeFunctionData({ abi: abi(name), functionName, args });
+const data = (name: ArtifactName, functionName: string, args: readonly unknown[] = []) =>
+  encodeFunctionData({ abi: abi(name), functionName, args });
 // Used only to identify an existing Safe for read-only display.
 const previousGuard = {
   address: "0x4570bEaC640FB419a5b7eEf4822419f2Dd1E4FAc",
@@ -87,11 +77,9 @@ const previousGuard = {
 } as const;
 const SENTINEL = "0x0000000000000000000000000000000000000001" as Address;
 const SLOT = {
-  fallback:
-    "0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5",
+  fallback: "0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5",
   guard: "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8",
-  moduleGuard:
-    "0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947",
+  moduleGuard: "0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947",
 } as const;
 const reader = sepolia.contracts.multicall3;
 const readerHash = "0xd5c15df687b16f2ff992fc8d767b4216323184a2bbc6ee2f9c398c318e770891";
@@ -158,9 +146,7 @@ function batch(calls: { to: Address; data: Hex; operation?: 0 | 1 }[]): Hex {
   );
 }
 function rpcJson(value: unknown): unknown {
-  return JSON.parse(
-    JSON.stringify(value, (_, v) => (typeof v === "bigint" ? toHex(v) : v)),
-  );
+  return JSON.parse(JSON.stringify(value, (_, v) => (typeof v === "bigint" ? toHex(v) : v)));
 }
 export class Wallet {
   readonly client;
@@ -183,10 +169,14 @@ export class Wallet {
         nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
         rpcUrls: { default: { http: [manifest.rpcUrl] } },
       }),
-      batch: manifest.chainId === 11155111 ? { multicall: { batchSize: 8192, wait: 5 } } : undefined,
-      transport: http(manifest.rpcUrl, manifest.chainId === 11155111
-        ? { batch: { batchSize: 64, wait: 5 }, retryCount: 0, timeout: 35_000 }
-        : {}),
+      batch:
+        manifest.chainId === 11155111 ? { multicall: { batchSize: 8192, wait: 5 } } : undefined,
+      transport: http(
+        manifest.rpcUrl,
+        manifest.chainId === 11155111
+          ? { batch: { batchSize: 64, wait: 5 }, retryCount: 0, timeout: 35_000 }
+          : {},
+      ),
     });
   }
   private recordKey(r: WalletRecord) {
@@ -194,15 +184,29 @@ export class Wallet {
     return keccak256(toHex(JSON.stringify(stable)));
   }
   private restoreVerification(r: WalletRecord) {
-    if (this.manifest.chainId !== 11155111 || this.verifiedRecord || typeof localStorage === "undefined") return;
+    if (
+      this.manifest.chainId !== 11155111 ||
+      this.verifiedRecord ||
+      typeof localStorage === "undefined"
+    )
+      return;
     try {
       const saved = JSON.parse(localStorage.getItem(this.cacheKey) ?? "null");
-      if (saved?.record !== this.recordKey(r) || !Array.isArray(saved.codes) || saved.codes.length > 24) return;
+      if (
+        saved?.record !== this.recordKey(r) ||
+        !Array.isArray(saved.codes) ||
+        saved.codes.length > 24
+      )
+        return;
       const c = this.components(r);
       return c.then(({ router, delay, guard, hashes }) => {
         const expected = new Map<string, Hex>([
-          ...Object.entries(this.manifest.hashes).filter(([name]) => name in this.manifest)
-            .map(([name, hash]) => [String(this.manifest[name as keyof Manifest]).toLowerCase(), hash as Hex] as const),
+          ...Object.entries(this.manifest.hashes)
+            .filter(([name]) => name in this.manifest)
+            .map(
+              ([name, hash]) =>
+                [String(this.manifest[name as keyof Manifest]).toLowerCase(), hash as Hex] as const,
+            ),
           [reader.address.toLowerCase(), readerHash],
           [r.safe.toLowerCase(), hashes.safe],
           [router.address.toLowerCase(), hashes.router],
@@ -210,30 +214,47 @@ export class Wallet {
           [guard.address.toLowerCase(), hashes.guard],
         ]);
         if (this.manifest.tokenImplementation && this.manifest.hashes.tokenImplementation)
-          expected.set(this.manifest.tokenImplementation.toLowerCase(), this.manifest.hashes.tokenImplementation);
+          expected.set(
+            this.manifest.tokenImplementation.toLowerCase(),
+            this.manifest.hashes.tokenImplementation,
+          );
         const codes = new Map<string, Hex>();
         for (const [address, code] of saved.codes) {
-          if (typeof address !== "string" || typeof code !== "string" || !expected.has(address) ||
-            !same(keccak256(code as Hex), expected.get(address))) return;
+          if (
+            typeof address !== "string" ||
+            typeof code !== "string" ||
+            !expected.has(address) ||
+            !same(keccak256(code as Hex), expected.get(address))
+          )
+            return;
           codes.set(address, code as Hex);
         }
-        if ([...expected.keys()].some(address => !codes.has(address))) return;
+        if ([...expected.keys()].some((address) => !codes.has(address))) return;
         this.codes.clear();
         for (const [address, code] of codes) this.codes.set(address, code as Hex);
         this.supportedEntryPoint = this.manifest.entryPoint;
         this.verifiedRecord = saved.record;
       });
-    } catch { /* Missing or invalid cache triggers full verification. */ }
+    } catch {
+      /* Missing or invalid cache triggers full verification. */
+    }
   }
   private saveVerification(r: WalletRecord) {
     if (this.manifest.chainId !== 11155111 || typeof localStorage === "undefined") return;
     this.verifiedRecord = this.recordKey(r);
     try {
-      localStorage.setItem(this.cacheKey, JSON.stringify({
-        record: this.verifiedRecord, codes: [...this.codes],
-      }));
-    } catch { /* In-memory verification remains usable. */ }
+      localStorage.setItem(
+        this.cacheKey,
+        JSON.stringify({
+          record: this.verifiedRecord,
+          codes: [...this.codes],
+        }),
+      );
+    } catch {
+      /* In-memory verification remains usable. */
+    }
   }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- The response shape depends on the RPC method.
   async rpc(method: string, params: unknown[] = []): Promise<any> {
     const response = await fetch(this.manifest.bundlerUrl, {
       method: "POST",
@@ -245,11 +266,11 @@ export class Wallet {
         params: rpcJson(params),
       }),
     });
-    if (response.status === 429) throw Error("Provider rate limit reached. Wait before refreshing.");
+    if (response.status === 429)
+      throw Error("Provider rate limit reached. Wait before refreshing.");
     if (!response.ok) throw Error("Bundler unavailable.");
     const result = await response.json();
-    if (result.error)
-      throw new RpcRejection(result.error.message, result.error.code);
+    if (result.error) throw new RpcRejection(result.error.message, result.error.code);
     return result.result;
   }
   async read(
@@ -257,6 +278,7 @@ export class Wallet {
     address: Address,
     functionName: string,
     args: readonly unknown[] = [],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- The return type depends on the runtime ABI.
   ): Promise<any> {
     return this.client.readContract({
       abi: abi(name),
@@ -268,10 +290,12 @@ export class Wallet {
   // Only runtime bytes checked against independent pins enter this wallet's cache.
   private async runtime(address: Address, expected: Hex, label: string) {
     const key = address.toLowerCase();
-    const code = this.codes.get(key) ?? await this.client.getCode({ address });
+    const code = this.codes.get(key) ?? (await this.client.getCode({ address }));
     const network = this.manifest.chainId === 31337 ? "Local" : "Sepolia";
     if (label === "guardImplementation" && (!code || code === "0x"))
-      throw Error(`${network} RPC returned no guard code at ${address}. Wallet access is blocked. Verify the guard deployment and reload.`);
+      throw Error(
+        `${network} RPC returned no guard code at ${address}. Wallet access is blocked. Verify the guard deployment and reload.`,
+      );
     if (!code || code === "0x" || !same(keccak256(code), expected))
       throw Error(`${network} ${label} runtime does not match the manifest.`);
     if (this.manifest.chainId === 11155111) this.codes.set(key, code);
@@ -283,15 +307,15 @@ export class Wallet {
   }
   async storageWords(address: Address, storageKeys: Hex[]) {
     if (this.manifest.chainId === 31337)
-      return Promise.all(storageKeys.map(slot => this.client.getStorageAt({ address, slot })));
+      return Promise.all(storageKeys.map((slot) => this.client.getStorageAt({ address, slot })));
     const proof = await this.client.getProof({ address, storageKeys });
     const cached = this.codes.get(address.toLowerCase());
     if (cached && !same(proof.codeHash, keccak256(cached)))
       throw Error("Contract runtime changed. Refresh onchain status.");
     if (!same(proof.address, address) || proof.storageProof?.length !== storageKeys.length)
       throw Error("Incomplete storage response.");
-    return storageKeys.map(key => {
-      const row = proof.storageProof.find(item => same(item.key, key));
+    return storageKeys.map((key) => {
+      const row = proof.storageProof.find((item) => same(item.key, key));
       if (!row || row.value < 0n) throw Error("Invalid storage response.");
       return toHex(row.value, { size: 32 });
     });
@@ -299,7 +323,9 @@ export class Wallet {
   async preflight() {
     const m = this.manifest;
     if (m.chainId === 31337 && !m.moduleFactory)
-      throw Error("This local chain predates sponsored protection. Restart the disposable wallet testnet with npm run wallet:dev.");
+      throw Error(
+        "This local chain predates sponsored protection. Restart the disposable wallet testnet with npm run wallet:dev.",
+      );
     const names = [
       "entryPoint",
       "singleton",
@@ -319,18 +345,32 @@ export class Wallet {
     ] as const;
     const [chain, codes, router, points, usdc] = await Promise.all([
       m.chainId === 11155111
-        ? this.client.readContract({ address: reader.address, abi: readerAbi, functionName: "getChainId" })
+        ? this.client.readContract({
+            address: reader.address,
+            abi: readerAbi,
+            functionName: "getChainId",
+          })
         : this.client.getChainId(),
-      Promise.all(names.map(name => this.runtime(m[name], m.hashes[name], name))),
+      Promise.all(names.map((name) => this.runtime(m[name], m.hashes[name], name))),
       Promise.allSettled([
         this.read("router", m.routerImplementation, "PAYMASTER"),
         this.read("router", m.routerImplementation, "TOKEN"),
       ]),
       this.supportedEntryPoint ? [this.supportedEntryPoint] : this.rpc("eth_supportedEntryPoints"),
-      m.chainId === 11155111 && m.tokenImplementation ? Promise.all([
-        this.client.readContract({ address: m.token, abi: usdcProxyAbi, functionName: "implementation" }),
-        this.runtime(m.tokenImplementation, m.hashes.tokenImplementation, "USDC implementation"),
-      ]) : undefined,
+      m.chainId === 11155111 && m.tokenImplementation
+        ? Promise.all([
+            this.client.readContract({
+              address: m.token,
+              abi: usdcProxyAbi,
+              functionName: "implementation",
+            }),
+            this.runtime(
+              m.tokenImplementation,
+              m.hashes.tokenImplementation,
+              "USDC implementation",
+            ),
+          ])
+        : undefined,
       this.verifyReader(),
     ]);
     if (BigInt(chain) !== BigInt(m.chainId)) throw Error("RPC chain changed. Refusing to sign.");
@@ -366,16 +406,11 @@ export class Wallet {
         userVerification: "required",
       },
     });
-    const signer = await this.read(
-      "signerFactory",
-      this.manifest.signerFactory,
-      "getSigner",
-      [
-        BigInt(sliceHex(c.publicKey, 0, 32)),
-        BigInt(sliceHex(c.publicKey, 32, 64)),
-        BigInt(this.manifest.verifier),
-      ],
-    );
+    const signer = await this.read("signerFactory", this.manifest.signerFactory, "getSigner", [
+      BigInt(sliceHex(c.publicKey, 0, 32)),
+      BigInt(sliceHex(c.publicKey, 32, 64)),
+      BigInt(this.manifest.verifier),
+    ]);
     return { id: c.id, publicKey: c.publicKey, signer };
   }
   signerArgs(c: Credential) {
@@ -416,11 +451,7 @@ export class Wallet {
   }
   async predict(initializer: Hex, salt: Hex) {
     const m = this.manifest;
-    const creation = await this.read(
-      "factory",
-      m.proxyFactory,
-      "proxyCreationCode",
-    );
+    const creation = await this.read("factory", m.proxyFactory, "proxyCreationCode");
     return getContractAddress({
       opcode: "CREATE2",
       from: m.proxyFactory,
@@ -446,27 +477,26 @@ export class Wallet {
     return record;
   }
   async validateRecord(r: WalletRecord) {
-    if (!parseRecord(JSON.stringify(r)))
-      throw Error("Invalid saved wallet metadata.");
+    if (!parseRecord(JSON.stringify(r))) throw Error("Invalid saved wallet metadata.");
     if (r.chainId !== this.manifest.chainId)
       throw Error("Saved wallet belongs to a different network.");
     const m = this.manifest;
     if (
       r.secondary &&
-      (same(r.secondary.signer, r.primary.signer) ||
-        r.secondary.id === r.primary.id)
+      (same(r.secondary.signer, r.primary.signer) || r.secondary.id === r.primary.id)
     )
       throw Error("The secondary must be distinct from the primary.");
     const expected = this.initialization(r.primary);
     if (!same(expected, r.initializer))
-      throw Error(
-        "Saved Safe initialization differs from the reviewed passkey setup.",
-      );
+      throw Error("Saved Safe initialization differs from the reviewed passkey setup.");
     const credentials = r.secondary ? [r.primary, r.secondary] : [r.primary];
     const [predicted, signers] = await Promise.all([
       this.predict(expected, r.salt),
-      Promise.all(credentials.map(c =>
-        this.read("signerFactory", m.signerFactory, "getSigner", this.signerArgs(c)))),
+      Promise.all(
+        credentials.map((c) =>
+          this.read("signerFactory", m.signerFactory, "getSigner", this.signerArgs(c)),
+        ),
+      ),
     ]);
     if (!credentials.every((c, i) => same(c.signer, signers[i])))
       throw Error("Saved passkey does not match its factory signer.");
@@ -475,9 +505,7 @@ export class Wallet {
   }
   async reconcile(r: WalletRecord, observed?: Awaited<ReturnType<Wallet["rpc"]>>) {
     if (!r.pending) return;
-    const receipt = observed ?? await this.rpc("eth_getUserOperationReceipt", [
-      r.pending.hash,
-    ]);
+    const receipt = observed ?? (await this.rpc("eth_getUserOperationReceipt", [r.pending.hash]));
     if (!receipt)
       throw Error(
         "Submission is still unresolved. Refresh to check its receipt; no duplicate operation will be sent.",
@@ -492,19 +520,20 @@ export class Wallet {
     )
       throw Error("Bundler receipt does not match the pending operation.");
     const events = await readAfterInclusion(
-      () => this.client.getLogs({
-        address: this.manifest.entryPoint,
-        blockHash: receipt.receipt.blockHash,
-        event: parseAbiItem(
-          "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
-        ),
-        args: {
-          userOpHash: hash,
-          sender: r.safe,
-          paymaster: this.manifest.paymaster,
-        },
-        strict: true,
-      }),
+      () =>
+        this.client.getLogs({
+          address: this.manifest.entryPoint,
+          blockHash: receipt.receipt.blockHash,
+          event: parseAbiItem(
+            "event UserOperationEvent(bytes32 indexed userOpHash,address indexed sender,address indexed paymaster,uint256 nonce,bool success,uint256 actualGasCost,uint256 actualGasUsed)",
+          ),
+          args: {
+            userOpHash: hash,
+            sender: r.safe,
+            paymaster: this.manifest.paymaster,
+          },
+          strict: true,
+        }),
       (logs) => logs.length === 0,
     );
     if (
@@ -516,9 +545,7 @@ export class Wallet {
     delete r.pending;
     this.persist(r);
     if (receipt.success !== true)
-      throw Error(
-        `The operation reverted (${hash}). Your wallet can be checked and retried.`,
-      );
+      throw Error(`The operation reverted (${hash}). Your wallet can be checked and retried.`);
   }
   async submit(
     r: WalletRecord,
@@ -540,7 +567,10 @@ export class Wallet {
   }
   private entryPointNonce(safe: Address) {
     return this.client.readContract({
-      address: this.manifest.entryPoint, abi: epAbi, functionName: "getNonce", args: [safe, 0n],
+      address: this.manifest.entryPoint,
+      abi: epAbi,
+      functionName: "getNonce",
+      args: [safe, 0n],
     });
   }
   private async submitOperation(
@@ -568,9 +598,10 @@ export class Wallet {
     if (!!approval !== callData.startsWith(executeFullOp) || (approval && factoryData))
       throw Error("Unexpected operation for the selected signature route.");
     const placeholder = estimatePasskeySlot(r.primary.signer, maxProofBytes);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- This operation is assembled across sponsorship and signing.
     let op: any = {
       sender: r.safe,
-      nonce: nonce ?? await this.entryPointNonce(r.safe),
+      nonce: nonce ?? (await this.entryPointNonce(r.safe)),
       callData,
       callGasLimit: 11_000_000n,
       verificationGasLimit: 2_500_000n,
@@ -582,15 +613,11 @@ export class Wallet {
             placeholder,
             approval.requiresSecondary ? sliceHex(placeholder, 97) : "0x",
           ])
-        : concatHex([
-            toHex(0, { size: 12 }),
-            placeholder,
-          ]),
+        : concatHex([toHex(0, { size: 12 }), placeholder]),
       ...(factoryData ? { factory: m.proxyFactory, factoryData } : {}),
     };
-    const sponsorshipContext = m.chainId === 11155111
-      ? { sponsorshipPolicyId: m.sponsorshipPolicyId }
-      : {};
+    const sponsorshipContext =
+      m.chainId === 11155111 ? { sponsorshipPolicyId: m.sponsorshipPolicyId } : {};
     op = {
       ...op,
       ...providerFields(
@@ -641,8 +668,7 @@ export class Wallet {
         m.paymaster,
       ),
     };
-    if (!op.paymasterVerificationGasLimit)
-      throw Error("Invalid final paymaster verification gas.");
+    if (!op.paymasterVerificationGasLimit) throw Error("Invalid final paymaster verification gas.");
     if (
       op.callGasLimit +
         op.verificationGasLimit +
@@ -653,13 +679,21 @@ export class Wallet {
     )
       throw Error("Operation exceeds the sponsored gas budget.");
     this.progress(`${label} · approve with your primary passkey`);
-    const entryPointHash = () => this.client.readContract({
-      address: m.entryPoint, abi: epAbi, functionName: "getUserOpHash",
-      args: [toPackedUserOperation(op)],
-    });
-    const hash = approval ? getUserOperationHash({
-      chainId: m.chainId, entryPointAddress: m.entryPoint, entryPointVersion: "0.7", userOperation: op,
-    }) : await entryPointHash();
+    const entryPointHash = () =>
+      this.client.readContract({
+        address: m.entryPoint,
+        abi: epAbi,
+        functionName: "getUserOpHash",
+        args: [toPackedUserOperation(op)],
+      });
+    const hash = approval
+      ? getUserOperationHash({
+          chainId: m.chainId,
+          entryPointAddress: m.entryPoint,
+          entryPointVersion: "0.7",
+          userOperation: op,
+        })
+      : await entryPointHash();
     if (approval) {
       const domain = {
         // This protocol domain is fixed in the deployed router.
@@ -678,10 +712,7 @@ export class Wallet {
             domain,
             primaryType: approval.delayAction.type,
             types: {
-              [approval.delayAction.type]: [
-                ...fields,
-                { name: "delay", type: "address" },
-              ],
+              [approval.delayAction.type]: [...fields, { name: "delay", type: "address" }],
             },
             message: { ...message, delay: approval.delayAction.address },
           })
@@ -696,28 +727,18 @@ export class Wallet {
       const primary = await signPasskey(r.primary, digest);
       let secondary: Hex = "0x";
       if (approval.requiresSecondary) {
-        if (!r.secondary)
-          throw Error("Secondary passkey required for this send.");
+        if (!r.secondary) throw Error("Secondary passkey required for this send.");
         this.progress(label + " · approve with your secondary passkey");
         secondary = sliceHex(await signPasskey(r.secondary, digest), 97);
       }
       if (size(primary) > maxProofBytes || size(secondary) > maxProofBytes)
         throw Error("Passkey proof exceeds the sponsored estimate.");
-      op.signature = encodeAbiParameters(transferProofTypes, [
-        primary,
-        secondary,
-      ]);
+      op.signature = encodeAbiParameters(transferProofTypes, [primary, secondary]);
     } else {
-      const digest = await this.read(
-        "module",
-        signingModule,
-        "getOperationHash",
-        [toPackedUserOperation(op)],
-      );
-      const signature = concatHex([
-        toHex(0, { size: 12 }),
-        await signPasskey(r.primary, digest),
+      const digest = await this.read("module", signingModule, "getOperationHash", [
+        toPackedUserOperation(op),
       ]);
+      const signature = concatHex([toHex(0, { size: 12 }), await signPasskey(r.primary, digest)]);
       if (size(signature) > size(op.signature))
         throw Error("Passkey proof exceeds the sponsored estimate.");
       op.signature = signature;
@@ -734,34 +755,28 @@ export class Wallet {
     } catch (error) {
       if (
         error instanceof RpcRejection &&
-        [
-          -32601, -32602, -32500, -32501, -32502, -32503, -32504, -32505,
-          -32506, -32507,
-        ].includes(error.code)
+        [-32601, -32602, -32500, -32501, -32502, -32503, -32504, -32505, -32506, -32507].includes(
+          error.code,
+        )
       ) {
         delete r.pending;
         this.persist(r);
       }
       throw error;
     }
-    if (!same(returned, hash))
-      throw Error("Bundler returned an unexpected operation hash.");
+    if (!same(returned, hash)) throw Error("Bundler returned an unexpected operation hash.");
     this.progress(`${label} · confirming onchain`);
-    const waits = m.chainId === 11155111
-      ? [12000, 12000, 16000, 20000]
-      : Array(60).fill(1000);
+    const waits = m.chainId === 11155111 ? [12000, 12000, 16000, 20000] : Array(60).fill(1000);
     for (const wait of waits) {
-      if (m.chainId === 11155111) await new Promise(resolve => setTimeout(resolve, wait));
+      if (m.chainId === 11155111) await new Promise((resolve) => setTimeout(resolve, wait));
       const result = await this.rpc("eth_getUserOperationReceipt", [hash]);
       if (result) {
         await this.reconcile(r, result);
         return;
       }
-      if (m.chainId === 31337) await new Promise(resolve => setTimeout(resolve, wait));
+      if (m.chainId === 31337) await new Promise((resolve) => setTimeout(resolve, wait));
     }
-    throw Error(
-      "Still awaiting inclusion. Refresh to reconcile this operation.",
-    );
+    throw Error("Still awaiting inclusion. Refresh to reconcile this operation.");
   }
   async create(r: WalletRecord) {
     await this.validateRecord(r);
@@ -791,22 +806,9 @@ export class Wallet {
     beforeBroadcast?: () => Promise<void>,
   ) {
     const nonce = await this.read("safe", r.safe, "nonce");
-    const args = [
-      to,
-      0n,
-      call,
-      operation,
-      0n,
-      0n,
-      0n,
-      zeroAddress,
-      zeroAddress,
-    ];
+    const args = [to, 0n, call, operation, 0n, 0n, 0n, zeroAddress, zeroAddress];
     this.progress(`${label} · approve exact Safe transaction`);
-    const digest = await this.read("safe", r.safe, "getTransactionHash", [
-      ...args,
-      nonce,
-    ]);
+    const digest = await this.read("safe", r.safe, "getTransactionHash", [...args, nonce]);
     let signature = await signPasskey(r.primary, digest);
     if (secondary) {
       this.progress("Approve the same transfer with your secondary passkey");
@@ -830,26 +832,42 @@ export class Wallet {
   }
   async components(r: WalletRecord, implementation = this.manifest.guardImplementation) {
     const m = this.manifest;
-    const nonce = BigInt(keccak256(encodeAbiParameters(
-      [{ type: "uint256" }, { type: "address" }, { type: "uint256" }, { type: "bytes32" }],
-      [BigInt(m.chainId), r.safe, BigInt(r.version), r.salt],
-    )));
+    const nonce = BigInt(
+      keccak256(
+        encodeAbiParameters(
+          [{ type: "uint256" }, { type: "address" }, { type: "uint256" }, { type: "bytes32" }],
+          [BigInt(m.chainId), r.safe, BigInt(r.version), r.salt],
+        ),
+      ),
+    );
     const proxy = (implementation: Address, init: Hex) => ({
       ...zodiacModuleProxy(m.moduleFactory, implementation, init, nonce),
       calldata: data("moduleFactory", "deployModule", [implementation, init, nonce]),
     });
     const router = proxy(m.routerImplementation, data("router", "initializeProxy", [r.safe]));
-    const delay = proxy(m.delayImplementation, data("delay", "setUp", [
-      encodeAbiParameters(
-        [{ type: "address" }, { type: "address" }, { type: "address" }, { type: "uint256" }, { type: "uint256" }],
-        [r.safe, r.safe, r.safe, 120n, 600n],
-      ),
-    ]));
-    const guard = proxy(implementation, data("guard", "initializeProxy", [
-      r.safe, r.primary.signer, delay.address, router.address,
-    ]));
+    const delay = proxy(
+      m.delayImplementation,
+      data("delay", "setUp", [
+        encodeAbiParameters(
+          [
+            { type: "address" },
+            { type: "address" },
+            { type: "address" },
+            { type: "uint256" },
+            { type: "uint256" },
+          ],
+          [r.safe, r.safe, r.safe, 120n, 600n],
+        ),
+      ]),
+    );
+    const guard = proxy(
+      implementation,
+      data("guard", "initializeProxy", [r.safe, r.primary.signer, delay.address, router.address]),
+    );
     return {
-      router, delay, guard,
+      router,
+      delay,
+      guard,
       hashes: {
         router: router.runtimeHash,
         guard: guard.runtimeHash,
@@ -863,7 +881,10 @@ export class Wallet {
     r: WalletRecord,
     c: Awaited<ReturnType<Wallet["components"]>>,
     phase: "before" | "after",
-    guardPin = { address: this.manifest.guardImplementation, hash: this.manifest.hashes.guardImplementation },
+    guardPin = {
+      address: this.manifest.guardImplementation,
+      hash: this.manifest.hashes.guardImplementation,
+    },
     inspected?: { runtimes: Map<string, Hex>; slots: Promise<(Hex | undefined)[]> },
   ) {
     return verifySafe4337RouteTopology(
@@ -881,16 +902,24 @@ export class Wallet {
           token: this.manifest.token,
           paymaster: this.manifest.paymaster,
           implementations: {
-            router: { address: this.manifest.routerImplementation, hash: this.manifest.hashes.routerImplementation },
+            router: {
+              address: this.manifest.routerImplementation,
+              hash: this.manifest.hashes.routerImplementation,
+            },
             guard: guardPin,
-            delay: { address: this.manifest.delayImplementation, hash: this.manifest.hashes.delayImplementation },
+            delay: {
+              address: this.manifest.delayImplementation,
+              hash: this.manifest.hashes.delayImplementation,
+            },
           },
         },
         client: {
           getBytecode: async ({ address }) => {
             const code = inspected?.runtimes.get(address.toLowerCase());
             if (code) return code;
-            const proxy = (["router", "delay", "guard"] as const).find(name => same(c[name].address, address));
+            const proxy = (["router", "delay", "guard"] as const).find((name) =>
+              same(c[name].address, address),
+            );
             return inspected && proxy && this.manifest.chainId === 11155111
               ? this.runtime(address, c.hashes[proxy], proxy)
               : this.client.getCode({ address });
@@ -901,6 +930,7 @@ export class Wallet {
               return (await inspected.slots)[index + 1]; // singleton precedes guard slots
             return this.client.getStorageAt({ address, slot });
           },
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- The SDK verifier supplies a runtime ABI.
           readContract: (args) => this.client.readContract(args as any),
         },
       },
@@ -909,9 +939,9 @@ export class Wallet {
   }
   // The pinned ZodiacCoreCompat fixture stores its linked module list in slot 3.
   async delayUpstream(delay: Address, safe: Address) {
-    const slots = [SENTINEL, safe].map(address => keccak256(encodeAbiParameters(
-      [{ type: "address" }, { type: "uint256" }], [address, 3n],
-    )));
+    const slots = [SENTINEL, safe].map((address) =>
+      keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [address, 3n])),
+    );
     const [first, last] = await this.storageWords(delay, slots);
     return same(first, padHex(safe)) && same(last, padHex(SENTINEL));
   }
@@ -972,7 +1002,8 @@ export class Wallet {
   async open(r: WalletRecord) {
     if (this.manifest.chainId !== 11155111 || r.pending || !r.secondary || !r.recipients?.length)
       return this.status(r);
-    if (r.chainId !== this.manifest.chainId) throw Error("Saved wallet belongs to a different chain.");
+    if (r.chainId !== this.manifest.chainId)
+      throw Error("Saved wallet belongs to a different chain.");
     const { guard } = await this.components(r);
     const [chain, slots] = await Promise.all([
       this.client.getChainId(),
@@ -980,7 +1011,7 @@ export class Wallet {
       this.verifyReader(),
     ]);
     if (chain !== this.manifest.chainId) throw Error("RPC chain changed. Refusing to open wallet.");
-    if (slots.every(word => same(word, padHex(guard.address))))
+    if (slots.every((word) => same(word, padHex(guard.address))))
       return ["preview", undefined] as const;
     // Incomplete installation or an older guard needs full classification.
     return this.status(r);
@@ -990,7 +1021,8 @@ export class Wallet {
       this.codes.clear();
       this.supportedEntryPoint = undefined;
       this.verifiedRecord = undefined;
-      if (this.manifest.chainId === 11155111 && typeof localStorage !== "undefined") localStorage.removeItem(this.cacheKey);
+      if (this.manifest.chainId === 11155111 && typeof localStorage !== "undefined")
+        localStorage.removeItem(this.cacheKey);
     }
     // When a receipt is unresolved, read the balance only after reconciliation.
     if (r.pending) return [await this.inspect(r), await this.tokenBalance(r.safe)] as const;
@@ -998,8 +1030,10 @@ export class Wallet {
   }
   async inspect(r: WalletRecord): Promise<WalletState> {
     await this.restoreVerification(r);
-    const verified = Promise.all([this.preflight(), this.verifiedRecord === this.recordKey(r)
-      ? Promise.resolve() : this.validateRecord(r)]);
+    const verified = Promise.all([
+      this.preflight(),
+      this.verifiedRecord === this.recordKey(r) ? Promise.resolve() : this.validateRecord(r),
+    ]);
     if (r.pending) {
       await verified;
       await this.reconcile(r);
@@ -1007,9 +1041,11 @@ export class Wallet {
     const storage = this.storageWords(r.safe, [toHex(0, { size: 32 }), ...Object.values(SLOT)]);
     const cachedSafe = this.codes.get(r.safe.toLowerCase());
     const c = await this.components(r);
-    const checkProtection = (runtimes: Map<string, Hex>) => Promise.all([
-      this.topology(r, c, "after", undefined, { runtimes, slots: storage }), this.policy(r, c),
-    ]);
+    const checkProtection = (runtimes: Map<string, Hex>) =>
+      Promise.all([
+        this.topology(r, c, "after", undefined, { runtimes, slots: storage }),
+        this.policy(r, c),
+      ]);
     // Once the proxy runtimes are known, schedule all live getters in one Multicall.
     const warm = cachedSafe && this.codes.has(c.guard.address.toLowerCase());
     const [code, [singleton, ...slots], [runtimes], protection] = await Promise.all([
@@ -1021,20 +1057,29 @@ export class Wallet {
     if (!code || code === "0x") return "undeployed";
     if (
       !same(keccak256(code), keccak256(artifacts.proxy.deployedBytecode as Hex)) ||
-      !singleton || !same(`0x${singleton.slice(-40)}`, this.manifest.singleton)
-    ) return "blocked";
-    const values = slots.map(x => x ? `0x${x.slice(-40)}` : "");
-    if (same(values[0], this.manifest.standardModule) &&
-        same(values[1], zeroAddress) && same(values[2], zeroAddress)) {
+      !singleton ||
+      !same(`0x${singleton.slice(-40)}`, this.manifest.singleton)
+    )
+      return "blocked";
+    const values = slots.map((x) => (x ? `0x${x.slice(-40)}` : ""));
+    if (
+      same(values[0], this.manifest.standardModule) &&
+      same(values[1], zeroAddress) &&
+      same(values[2], zeroAddress)
+    ) {
       const [owners, threshold, [modules, next]] = await Promise.all([
         this.read("safe", r.safe, "getOwners"),
         this.read("safe", r.safe, "getThreshold"),
         this.read("safe", r.safe, "getModulesPaginated", [SENTINEL, 10n]),
       ]);
-      return owners.length === 1 && same(owners[0], r.primary.signer) &&
-        threshold === 1n && modules.length === 1 &&
-        same(modules[0], this.manifest.standardModule) && same(next, SENTINEL)
-        ? "ordinary" : "blocked";
+      return owners.length === 1 &&
+        same(owners[0], r.primary.signer) &&
+        threshold === 1n &&
+        modules.length === 1 &&
+        same(modules[0], this.manifest.standardModule) &&
+        same(next, SENTINEL)
+        ? "ordinary"
+        : "blocked";
     }
     if (this.manifest.chainId === 11155111) this.codes.set(r.safe.toLowerCase(), code);
     runtimes.set(r.safe.toLowerCase(), code);
@@ -1042,12 +1087,15 @@ export class Wallet {
     if (this.manifest.chainId === 11155111 && same(values[1], values[2])) {
       const previous = await this.components(r, previousGuard.address);
       if (same(values[1], previous.guard.address)) {
-        const verified = await this.topology(r, previous, "after", previousGuard, { runtimes, slots: storage });
+        const verified = await this.topology(r, previous, "after", previousGuard, {
+          runtimes,
+          slots: storage,
+        });
         return verified.ok ? "previous" : "blocked";
       }
     }
     if (!same(values[1], c.guard.address) || !same(values[2], c.guard.address)) return "blocked";
-    const [topology, policy] = protection ?? await checkProtection(runtimes);
+    const [topology, policy] = protection ?? (await checkProtection(runtimes));
     if (topology.ok && policy) this.saveVerification(r);
     return topology.ok && policy ? "enabled" : "blocked";
   }
@@ -1072,32 +1120,34 @@ export class Wallet {
     const components = await this.components(r);
     const status = this.inspect(r);
     if (r.pending) await status;
-    const listed = r.recipients?.some(address => same(address, recipient));
+    const listed = r.recipients?.some((address) => same(address, recipient));
     const [state, nonce, readyAt, spend, timestamp, balance] = await Promise.all([
       status,
       this.entryPointNonce(r.safe),
-      listed ? this.read("guard", components.guard.address, "recipientReadyAt", [
-        this.manifest.token, recipient,
-      ]) : undefined,
-      this.read("guard", components.guard.address, "spendState", [
-        this.manifest.token,
-      ]),
+      listed
+        ? this.read("guard", components.guard.address, "recipientReadyAt", [
+            this.manifest.token,
+            recipient,
+          ])
+        : undefined,
+      this.read("guard", components.guard.address, "spendState", [this.manifest.token]),
       this.manifest.chainId === 11155111
-        ? this.client.readContract({ address: reader.address, abi: readerAbi, functionName: "getCurrentBlockTimestamp" })
-        : this.client.getBlock({ blockTag: "pending" }).then(block => block.timestamp),
+        ? this.client.readContract({
+            address: reader.address,
+            abi: readerAbi,
+            functionName: "getCurrentBlockTimestamp",
+          })
+        : this.client.getBlock({ blockTag: "pending" }).then((block) => block.timestamp),
       this.tokenBalance(r.safe),
     ]);
-    if (state !== "enabled")
-      throw Error("Enable protected USDC transfers in Settings first.");
+    if (state !== "enabled") throw Error("Enable protected USDC transfers in Settings first.");
     if (balance < amount) throw Error("Insufficient USDC balance.");
     const tier = transferTier(amount, dailyUsage(spend, timestamp));
     if (reviewedTier && tier !== reviewedTier)
       throw Error("Daily usage changed. Review the updated transfer tier.");
-    if (tier !== "base" && !r.secondary)
-      throw Error("Secondary passkey is required.");
+    if (tier !== "base" && !r.secondary) throw Error("Secondary passkey is required.");
     if (tier === "delayed") {
-      if (!listed)
-        throw Error("Use the approved recipient for delayed withdrawals.");
+      if (!listed) throw Error("Use the approved recipient for delayed withdrawals.");
       if (!readyAt || timestamp < readyAt)
         throw Error("Delayed withdrawals require 24 hours of approval.");
     }
@@ -1139,41 +1189,42 @@ export class Wallet {
     if (!recipients?.length) throw Error("Missing approved USDC recipient.");
     const [balance, readyAt, spend, { head, queue }] = await Promise.all([
       this.manifest.chainId === 11155111 ? this.tokenBalance(r.safe, blockNumber) : undefined,
-      Promise.all(recipients.map(recipient => this.client.readContract({
-        address: guard,
-        abi: parseAbi(["function recipientReadyAt(address,address) view returns(uint256)"]),
-        functionName: "recipientReadyAt",
-        args: [this.manifest.token, recipient],
-        blockNumber,
-      }))),
+      Promise.all(
+        recipients.map((recipient) =>
+          this.client.readContract({
+            address: guard,
+            abi: parseAbi(["function recipientReadyAt(address,address) view returns(uint256)"]),
+            functionName: "recipientReadyAt",
+            args: [this.manifest.token, recipient],
+            blockNumber,
+          }),
+        ),
+      ),
       this.client.readContract({
         address: guard,
-        abi: parseAbi([
-          "function spendState(address) view returns(uint256,uint256,uint256)",
-        ]),
+        abi: parseAbi(["function spendState(address) view returns(uint256,uint256,uint256)"]),
         functionName: "spendState",
         args: [this.manifest.token],
         blockNumber,
       }),
-      readQueue(
-        this.client,
-        delay,
-        this.manifest.token,
-        recipients,
-        blockNumber,
-      ),
+      readQueue(this.client, delay, this.manifest.token, recipients, blockNumber),
     ]);
     // Delay increments txNonce on every execution. A zero head rules out any history.
-    const delayed = head === 0n ? 0n : await delayedUsage(
-      this.client, r.safe, delay, this.manifest.token, recipients, blockNumber, now,
-    );
+    const delayed =
+      head === 0n
+        ? 0n
+        : await delayedUsage(
+            this.client,
+            r.safe,
+            delay,
+            this.manifest.token,
+            recipients,
+            blockNumber,
+            now,
+          );
     return { ...dailyUsage(spend, now), balance, queue, delayed, readyAt };
   }
-  async manageWithdrawal(
-    r: WalletRecord,
-    selected: Queued,
-    action: "execute" | "cancel",
-  ) {
+  async manageWithdrawal(r: WalletRecord, selected: Queued, action: "execute" | "cancel") {
     if ((await this.inspect(r)) !== "enabled" || !r.secondary)
       throw Error("Verify the protected USDC wallet first.");
     const c = await this.components(r);
@@ -1184,7 +1235,9 @@ export class Wallet {
         this.client.getBlock(),
         this.client.getBlock({ blockTag: "pending" }),
       ]);
-      const { queue: [head] } = await readQueue(
+      const {
+        queue: [head],
+      } = await readQueue(
         this.client,
         c.delay.address,
         this.manifest.token,
@@ -1193,10 +1246,7 @@ export class Wallet {
       );
       if (!head || head.nonce !== selected.nonce || head.hash !== selected.hash)
         throw Error("The queue head changed. Refresh the wallet.");
-      if (
-        action === "execute" &&
-        queueStatus(head, pending.timestamp) !== "ready"
-      )
+      if (action === "execute" && queueStatus(head, pending.timestamp) !== "ready")
         throw Error("The withdrawal is outside its execution window.");
       return head;
     };
@@ -1232,12 +1282,7 @@ export class Wallet {
       await this.submit(
         r,
         c.delay.address,
-        data("delay", "executeNextTx", [
-          this.manifest.token,
-          0n,
-          head.calldata,
-          0,
-        ]),
+        data("delay", "executeNextTx", [this.manifest.token, 0n, head.calldata, 0]),
         0,
         `Execute withdrawal #${head.nonce}`,
         undefined,
@@ -1246,27 +1291,23 @@ export class Wallet {
       );
     }
   }
-  async enable(
-    r: WalletRecord,
-    recipients: string[],
-  ) {
+  async enable(r: WalletRecord, recipients: string[]) {
     const state = await this.inspect(r);
     if (state === "enabled") return;
-    if (state !== "ordinary")
-      throw Error("This Safe is not eligible for installation.");
+    if (state !== "ordinary") throw Error("This Safe is not eligible for installation.");
     const problem = listError(recipients, r.safe);
     if (problem) throw Error(problem);
-    if (r.recipients && (r.recipients.length !== recipients.length ||
-        r.recipients.some((address, i) => !same(address, recipients[i]))))
+    if (
+      r.recipients &&
+      (r.recipients.length !== recipients.length ||
+        r.recipients.some((address, i) => !same(address, recipients[i])))
+    )
       throw Error("Continue with the original withdrawal recipients.");
-    r.recipients = recipients.map(address => getAddress(address));
+    r.recipients = recipients.map((address) => getAddress(address));
     this.persist(r);
     if (!r.secondary) {
       r.secondary = await this.enroll("secondary");
-      if (
-        same(r.secondary.signer, r.primary.signer) ||
-        r.secondary.id === r.primary.id
-      )
+      if (same(r.secondary.signer, r.primary.signer) || r.secondary.id === r.primary.id)
         throw Error("Use a distinct secondary passkey.");
       this.persist(r);
     }
@@ -1285,7 +1326,9 @@ export class Wallet {
         await this.inner(r, m.multiSendCallOnly, calldata, 1, label);
       } catch (error) {
         if (error instanceof RpcRejection && !r.pending)
-          throw Error(`The provider rejected sponsored setup. Protection is still off. Your setup is saved. ${error.message.replace(/0x[0-9a-f]{64,}/gi, "(contract revert)")}`);
+          throw Error(
+            `The provider rejected sponsored setup. Protection is still off. Your setup is saved. ${error.message.replace(/0x[0-9a-f]{64,}/gi, "(contract revert)")}`,
+          );
         throw error;
       }
       calls.length = 0;
@@ -1313,15 +1356,11 @@ export class Wallet {
         throw Error(`Cannot verify ${name} deployment. Refresh before continuing.`);
     }
     if (!(await this.client.getCode({ address: r.secondary.signer })))
-      add(
-        m.signerFactory,
-        data("signerFactory", "createSigner", this.signerArgs(r.secondary)),
-      );
+      add(m.signerFactory, data("signerFactory", "createSigner", this.signerArgs(r.secondary)));
     // This batch is atomic; interrupted prerequisite transactions resume from onchain state.
     let prepared = false;
     try {
-      prepared =
-        (await this.topology(r, c, "before")).ok && (await this.policy(r, c));
+      prepared = (await this.topology(r, c, "before")).ok && (await this.policy(r, c));
     } catch {
       /* undeployed components */
     }
@@ -1333,19 +1372,14 @@ export class Wallet {
       add(c.guard.address, data("guard", "addRouteOnlyTarget", [m.token]));
       add(
         c.guard.address,
-        data("guard", "configureSafeContractSecondary", [
-          r.secondary.signer,
-          true,
-        ]),
+        data("guard", "configureSafeContractSecondary", [r.secondary.signer, true]),
       );
       add(c.delay.address, data("delay", "enableModule", [r.safe]));
       await submitBatch("Prepare tiered spending");
     }
     const before = await this.topology(r, c, "before");
     if (!before.ok || !(await this.policy(r, c)))
-      throw Error(
-        `Installation prerequisites mismatch: ${before.failures.join(", ")}`,
-      );
+      throw Error(`Installation prerequisites mismatch: ${before.failures.join(", ")}`);
     const install = buildSafe4337RouteInstall({
       safe: r.safe,
       standardModule: m.standardModule,
@@ -1354,16 +1388,8 @@ export class Wallet {
       guard: c.guard.address,
       multiSendCallOnly: m.multiSendCallOnly,
     });
-    await this.inner(
-      r,
-      install.to,
-      install.data,
-      install.operation,
-      "Enable tiered spending",
-    );
+    await this.inner(r, install.to, install.data, install.operation, "Enable tiered spending");
     if ((await this.inspect(r)) !== "enabled")
-      throw Error(
-        "Installation receipt arrived, but policy verification failed.",
-      );
+      throw Error("Installation receipt arrived, but policy verification failed.");
   }
 }

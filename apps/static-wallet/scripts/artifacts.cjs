@@ -5,9 +5,7 @@ const core = path.resolve(__dirname, "../../../packages/core");
 const dependency = (p) => require(path.join(core, "node_modules", p));
 const local = (p) => require(path.join(core, "artifacts/contracts", p));
 const items = {
-  safe: dependency(
-    "@safe-global/safe-smart-account/build/artifacts/contracts/Safe.sol/Safe.json",
-  ),
+  safe: dependency("@safe-global/safe-smart-account/build/artifacts/contracts/Safe.sol/Safe.json"),
   proxy: dependency(
     "@safe-global/safe-smart-account/build/artifacts/contracts/proxies/SafeProxy.sol/SafeProxy.json",
   ),
@@ -23,7 +21,12 @@ const items = {
   signerFactory: dependency(
     "@safe-global/safe-passkey/build/artifacts/contracts/SafeWebAuthnSignerFactory.sol/SafeWebAuthnSignerFactory.json",
   ),
-  moduleFactory: require(path.join(core, "artifacts/@gnosis-guild/zodiac-core/contracts/factory/ModuleProxyFactory.sol/ModuleProxyFactory.json")),
+  moduleFactory: require(
+    path.join(
+      core,
+      "artifacts/@gnosis-guild/zodiac-core/contracts/factory/ModuleProxyFactory.sol/ModuleProxyFactory.json",
+    ),
+  ),
   router: local("Safe4337InstantRouter.sol/Safe4337InstantRouter.json"),
   guard: local("TieredSpendingGuard4337.sol/TieredSpendingGuard4337.json"),
   delay: local("test/ZodiacDelayV1_1_1.sol/ZodiacDelayV1_1_1.json"),
@@ -38,9 +41,7 @@ fs.writeFileSync(
         {
           abi: v.abi,
           ...(k === "proxy" ? { deployedBytecode: v.deployedBytecode } : {}),
-          ...(k === "token"
-            ? { runtimeHash: keccak256(v.deployedBytecode) }
-            : {}),
+          ...(k === "token" ? { runtimeHash: keccak256(v.deployedBytecode) } : {}),
         },
       ]),
     ),

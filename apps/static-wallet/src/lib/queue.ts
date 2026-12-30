@@ -16,9 +16,7 @@ import { dayStart } from "./transfer";
 const added = parseAbiItem(
   "event TransactionAdded(uint256 indexed queueNonce,bytes32 indexed txHash,address to,uint256 value,bytes data,uint8 operation)",
 );
-const moduleSuccess = parseAbiItem(
-  "event ExecutionFromModuleSuccess(address indexed module)",
-);
+const moduleSuccess = parseAbiItem("event ExecutionFromModuleSuccess(address indexed module)");
 const transfer = parseAbiItem(
   "event Transfer(address indexed from,address indexed to,uint256 value)",
 );
@@ -48,7 +46,7 @@ export function queueStatus(item: Queued, now: bigint) {
 // requested timestamp is covered, including its block at the page boundary.
 async function* historyPages(client: PublicClient, tip: bigint, since: bigint) {
   const size = 10_000n;
-  for (let toBlock = tip; ; ) {
+  for (let toBlock = tip; ;) {
     const fromBlock = toBlock >= size ? toBlock - size + 1n : 0n;
     yield { fromBlock, toBlock };
     if (fromBlock === 0n) return;
@@ -82,13 +80,12 @@ export async function readQueue(
   const active: Awaited<ReturnType<typeof page>> = [];
   for await (const range of historyPages(client, blockNumber, oldest)) {
     const logs = await readAfterInclusion(() => page(range));
-    active.unshift(...logs.filter(
-      log => log.args.queueNonce >= head && log.args.queueNonce < tail,
-    ));
+    active.unshift(
+      ...logs.filter((log) => log.args.queueNonce >= head && log.args.queueNonce < tail),
+    );
     if (BigInt(active.length) >= tail - head) break;
   }
-  if (BigInt(active.length) !== tail - head)
-    throw Error("Cannot verify all pending withdrawals.");
+  if (BigInt(active.length) !== tail - head) throw Error("Cannot verify all pending withdrawals.");
   const queue = await Promise.all(
     active.map(async ({ args }, index) => {
       const nonce = head + BigInt(index);
@@ -123,7 +120,7 @@ export async function readQueue(
       const call = decodeFunctionData({ abi: erc20Abi, data: args.data });
       if (
         call.functionName !== "transfer" ||
-        !recipients.some(address => address.toLowerCase() === call.args[0].toLowerCase()) ||
+        !recipients.some((address) => address.toLowerCase() === call.args[0].toLowerCase()) ||
         call.args[1] <= 0n ||
         encodeFunctionData({
           abi: erc20Abi,
@@ -160,31 +157,32 @@ export async function delayedUsage(
   let total = 0n;
   const start = dayStart(now);
   for await (const range of historyPages(client, blockNumber, start)) {
-    const successes = await readAfterInclusion(() => client.getLogs({
-      address: safe,
-      event: moduleSuccess,
-      args: { module: delay },
-      ...range,
-      strict: true,
-    }));
+    const successes = await readAfterInclusion(() =>
+      client.getLogs({
+        address: safe,
+        event: moduleSuccess,
+        args: { module: delay },
+        ...range,
+        strict: true,
+      }),
+    );
     if (!successes.length) continue;
-    const transfers = await readAfterInclusion(() => client.getLogs({
-      address: token,
-      event: transfer,
-      args: { from: safe, to: recipients },
-      fromBlock: successes[0].blockNumber,
-      toBlock: range.toBlock,
-      strict: true,
-    }));
+    const transfers = await readAfterInclusion(() =>
+      client.getLogs({
+        address: token,
+        event: transfer,
+        args: { from: safe, to: recipients },
+        fromBlock: successes[0].blockNumber,
+        toBlock: range.toBlock,
+        strict: true,
+      }),
+    );
     const amounts = new Map(
       transfers.map((l) => [`${l.transactionHash}:${l.logIndex}`, l.args.value]),
     );
     for (const log of successes) {
       const amount = amounts.get(`${log.transactionHash}:${log.logIndex - 1}`);
-      if (
-        amount &&
-        (await client.getBlock({ blockHash: log.blockHash })).timestamp >= start
-      )
+      if (amount && (await client.getBlock({ blockHash: log.blockHash })).timestamp >= start)
         total += amount;
     }
   }

@@ -8,6 +8,9 @@
     "start": "next start --hostname 0.0.0.0",
     "artifacts": "node scripts/artifacts.cjs",
     "build": "npm run artifacts && next build",
+    "lint": "eslint src scripts tests next.config.ts '*.mjs'",
+    "format": "prettier --write src scripts tests '*.json' '*.mjs' next.config.ts README.md",
+    "format:check": "prettier --check src scripts tests '*.json' '*.mjs' next.config.ts README.md",
     "test": "playwright test",
     "local": "cd ../../packages/core && node -r ts-node/register/transpile-only scripts/static-wallet/local.cjs",
     "predev": "npm run artifacts",
@@ -25,6 +28,9 @@
     "@types/node": "22.20.4",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.2",
+    "prettier": "3.9.9",
     "typescript": "5.9.3"
   }
 }

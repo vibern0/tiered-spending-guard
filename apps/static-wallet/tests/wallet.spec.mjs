@@ -17,14 +17,11 @@ async function virtualPasskeys(page) {
   await page.addInitScript(() => {
     const get = CredentialsContainer.prototype.get;
     window.passkeyRequests = [];
-    const base64 = (bytes) =>
-      btoa(String.fromCharCode(...new Uint8Array(bytes)));
+    const base64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
     CredentialsContainer.prototype.get = function (options) {
       if (options?.publicKey) {
         window.passkeyRequests.push({
-          ids: options.publicKey.allowCredentials.map((entry) =>
-            base64(entry.id),
-          ),
+          ids: options.publicKey.allowCredentials.map((entry) => base64(entry.id)),
           challenge: base64(options.publicKey.challenge),
         });
       }
@@ -79,18 +76,13 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   const chain = createPublicClient({ transport: http(config.rpcUrl) });
   expect(await chain.getChainId()).toBe(31337);
   const tokenMetadata = { address: config.token, abi: erc20Abi };
-  expect(
-    await chain.readContract({ ...tokenMetadata, functionName: "decimals" }),
-  ).toBe(6);
-  expect(
-    await chain.readContract({ ...tokenMetadata, functionName: "symbol" }),
-  ).toBe("USDC");
+  expect(await chain.readContract({ ...tokenMetadata, functionName: "decimals" })).toBe(6);
+  expect(await chain.readContract({ ...tokenMetadata, functionName: "symbol" })).toBe("USDC");
   const keys = await virtualPasskeys(page);
   const button = (name) => page.getByRole("button", { name, exact: true });
   const amount = page.getByLabel("Amount (USDC)");
   const queue = page.getByRole("region", { name: "Withdrawal queue" });
-  const entry = (n) =>
-    queue.getByRole("article").filter({ hasText: `#${n} · 20 USDC` });
+  const entry = (n) => queue.getByRole("article").filter({ hasText: `#${n} · 20 USDC` });
   const tokenBalance = (owner) =>
     chain.readContract({
       address: config.token,
@@ -104,9 +96,7 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   let safe;
   const balance = async (inSafe, received) => {
     expect(await tokenBalance(safe)).toBe(parseUnits(inSafe, 6));
-    expect(await tokenBalance(recipient)).toBe(
-      startingRecipientBalance + parseUnits(received, 6),
-    );
+    expect(await tokenBalance(recipient)).toBe(startingRecipientBalance + parseUnits(received, 6));
   };
   const guardSlots = () =>
     Promise.all(
@@ -114,18 +104,14 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
         "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8",
         "0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947",
       ].map(async (slot) =>
-        getAddress(
-          "0x" + (await chain.getStorageAt({ address: safe, slot })).slice(-40),
-        ),
+        getAddress("0x" + (await chain.getStorageAt({ address: safe, slot })).slice(-40)),
       ),
     );
 
   await test.step("Create an empty passkey Safe", async () => {
     await page.goto("/");
     await button("Create wallet").click();
-    await expect(
-      page.getByText(/Wallet ready · tiered spending is off/),
-    ).toBeVisible();
+    await expect(page.getByText(/Wallet ready · tiered spending is off/)).toBeVisible();
     safe = getAddress(await page.locator("p.address").innerText());
     expect(await chain.getCode({ address: safe })).toMatch(/^0x[0-9a-f]+$/i);
     expect(await guardSlots()).toEqual([zeroAddress, zeroAddress]);
@@ -146,12 +132,20 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     let missingBlock = false;
     const interrupt = async (route) => {
       const body = route.request().postDataJSON();
-      if (!missingBlock && estimates === 1 && body?.method === "eth_getLogs" && body.params[0].blockHash) {
+      if (
+        !missingBlock &&
+        estimates === 1 &&
+        body?.method === "eth_getLogs" &&
+        body.params[0].blockHash
+      ) {
         missingBlock = true;
-        return route.fulfill({ json: {
-          jsonrpc: "2.0", id: body.id,
-          error: { code: -32000, message: "block not found: hash" },
-        } });
+        return route.fulfill({
+          json: {
+            jsonrpc: "2.0",
+            id: body.id,
+            error: { code: -32000, message: "block not found: hash" },
+          },
+        });
       }
       if (!staleProxyRead && estimates === 1 && body?.method === "eth_getCode") {
         const response = await route.fetch();
@@ -164,16 +158,21 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
         return route.fulfill({ response });
       }
       if (body?.method === "eth_estimateUserOperationGas" && ++estimates === 2) {
-        return route.fulfill({ json: {
-          jsonrpc: "2.0", id: body.id,
-          error: { code: -32500, message: "Interrupted setup estimate" },
-        } });
+        return route.fulfill({
+          json: {
+            jsonrpc: "2.0",
+            id: body.id,
+            error: { code: -32500, message: "Interrupted setup estimate" },
+          },
+        });
       }
       return route.continue();
     };
     await page.route(config.rpcUrl + "/", interrupt);
     await button("Enable protected USDC transfers").click();
-    await expect(page.getByText(/Protection is still off.*Interrupted setup estimate/)).toBeVisible();
+    await expect(
+      page.getByText(/Protection is still off.*Interrupted setup estimate/),
+    ).toBeVisible();
     expect(missingBlock).toBe(true);
     expect(staleProxyRead).toBe(true);
     await page.unroute(config.rpcUrl + "/", interrupt);
@@ -188,17 +187,21 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     expect(moduleGuard).toBe(transactionGuard);
     const creations = await chain.getContractEvents({
       address: config.moduleFactory,
-      abi: parseAbi(["event ModuleProxyCreation(address indexed proxy, address indexed masterCopy)"]),
+      abi: parseAbi([
+        "event ModuleProxyCreation(address indexed proxy, address indexed masterCopy)",
+      ]),
       eventName: "ModuleProxyCreation",
       fromBlock: 0n,
     });
     expect(creations).toHaveLength(3);
-    expect(new Set(creations.map(log => log.transactionHash)).size).toBe(1);
+    expect(new Set(creations.map((log) => log.transactionHash)).size).toBe(1);
     for (const [index, name] of ["router", "delay", "guard"].entries()) {
       const { proxy, masterCopy } = creations[index].args;
       expect(masterCopy).toBe(getAddress(config[name + "Implementation"]));
       expect(await chain.getCode({ address: proxy })).toBe(
-        "0x363d3d373d3d3d363d73" + masterCopy.slice(2).toLowerCase() + "5af43d82803e903d91602b57fd5bf3",
+        "0x363d3d373d3d3d363d73" +
+          masterCopy.slice(2).toLowerCase() +
+          "5af43d82803e903d91602b57fd5bf3",
       );
       if (name === "guard") expect(proxy).toBe(transactionGuard);
     }
@@ -226,13 +229,17 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   await expect(button("Queue USDC")).toBeDisabled();
   const [primary, secondary] = keys.enrolled;
   await test.step("Reject a mismatched EntryPoint hash before broadcast", async () => {
-    const selector = toFunctionSelector("getUserOpHash((address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes))");
+    const selector = toFunctionSelector(
+      "getUserOpHash((address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes))",
+    );
     let submissions = 0;
-    const mismatch = async route => {
+    const mismatch = async (route) => {
       const body = route.request().postDataJSON();
       if (body?.method === "eth_sendUserOperation") submissions++;
       if (body?.method === "eth_call" && body.params[0].data.startsWith(selector))
-        return route.fulfill({ json: { jsonrpc: "2.0", id: body.id, result: "0x" + "00".repeat(32) } });
+        return route.fulfill({
+          json: { jsonrpc: "2.0", id: body.id, result: "0x" + "00".repeat(32) },
+        });
       return route.continue();
     };
     await page.route(config.rpcUrl + "/", mismatch);
@@ -253,16 +260,10 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
       await amount.fill(value);
       await keys.confirm(ids, async () => {
         await button("Send USDC").click();
-        await expect(
-          page.getByText(`Sent ${value} USDC to`, { exact: false }),
-        ).toBeVisible();
+        await expect(page.getByText(`Sent ${value} USDC to`, { exact: false })).toBeVisible();
       });
-      await expect(
-        page.getByText(`${baseUsed} / 10 USDC`, { exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByText(`${totalUsed} / 30 USDC`, { exact: true }),
-      ).toBeVisible();
+      await expect(page.getByText(`${baseUsed} / 10 USDC`, { exact: true })).toBeVisible();
+      await expect(page.getByText(`${totalUsed} / 30 USDC`, { exact: true })).toBeVisible();
     });
   }
   expect(await tokenBalance(unlisted)).toBe(initial + parseUnits("10.1", 6));
@@ -281,14 +282,10 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   }
   await test.step("Reload and cancel only the oldest withdrawal with both passkeys", async () => {
     await page.reload();
-    await expect(
-      entry(0).getByRole("button", { name: "Execute withdrawal" }),
-    ).toBeDisabled();
+    await expect(entry(0).getByRole("button", { name: "Execute withdrawal" })).toBeDisabled();
     await keys.confirm([primary, secondary], async () => {
       await entry(0).getByRole("button", { name: "Cancel withdrawal" }).click();
-      await expect(
-        page.getByText("Withdrawal #0 cancelled.", { exact: true }),
-      ).toBeVisible();
+      await expect(page.getByText("Withdrawal #0 cancelled.", { exact: true })).toBeVisible();
     });
     await expect(entry(0)).toHaveCount(0);
     await expect(entry(1)).toBeVisible();
@@ -304,19 +301,12 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     await expect(execute).toBeEnabled({ timeout: 155_000 });
     await keys.confirm([primary], async () => {
       await execute.click();
-      await expect(
-        page.getByText("Withdrawal #1 executed.", { exact: true }),
-      ).toBeVisible();
+      await expect(page.getByText("Withdrawal #1 executed.", { exact: true })).toBeVisible();
     });
     await expect(queue.getByText("No pending withdrawals.")).toBeVisible();
+    await expect(page.getByText("10.1 / 30 USDC", { exact: true })).toBeVisible();
     await expect(
-      page.getByText("10.1 / 30 USDC", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page
-        .getByText("Delayed withdrawals executed")
-        .locator("..")
-        .locator("dd"),
+      page.getByText("Delayed withdrawals executed").locator("..").locator("dd"),
     ).toHaveText("20 USDC");
     await balance("69.9", "20");
   });
@@ -333,12 +323,10 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     });
     // Creation, proxy batch, preparation, activation, two sends, two queues, cancellation, execution.
     expect(operations).toHaveLength(10);
-    const queuedAt = (
-      await chain.getBlock({ blockNumber: operations.at(-3).blockNumber })
-    ).timestamp;
-    const executedAt = (
-      await chain.getBlock({ blockNumber: operations.at(-1).blockNumber })
-    ).timestamp;
+    const queuedAt = (await chain.getBlock({ blockNumber: operations.at(-3).blockNumber }))
+      .timestamp;
+    const executedAt = (await chain.getBlock({ blockNumber: operations.at(-1).blockNumber }))
+      .timestamp;
     expect(executedAt - queuedAt).toBeGreaterThanOrEqual(120n);
     expect(executedAt - queuedAt).toBeLessThanOrEqual(720n);
     const deposit = (owner, blockNumber) =>
@@ -381,13 +369,21 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     await other.close();
     await expect(button("Connect existing wallet")).toBeEnabled();
     await expect(button("Create wallet")).toBeEnabled();
-    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, ""]);
+    expect(
+      await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]),
+    ).toEqual([0, 0, ""]);
     await button("Connect existing wallet").click();
     const file = page.getByLabel("Reconnect file");
     backup.wallets[0].salt = "0x" + "00".repeat(32);
-    await file.setInputFiles({ name: "wrong.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+    await file.setInputFiles({
+      name: "wrong.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(backup)),
+    });
     await button("Connect with passkey").click();
-    await expect(page.getByText("Saved Safe address does not match its initialization.")).toBeVisible();
+    await expect(
+      page.getByText("Saved Safe address does not match its initialization."),
+    ).toBeVisible();
     expect(await page.evaluate(() => localStorage.length)).toBe(0);
     await file.setInputFiles({ name: "wallet.json", mimeType: "application/json", buffer });
     await page.evaluate(() => {
@@ -421,7 +417,9 @@ test("reports missing guard code separately and blocks enrollment", async ({ pag
     await route.fulfill({ json: manifest });
   });
   await page.goto("/");
-  await expect(page.getByText(`Local RPC returned no guard code at ${zeroAddress}.`, { exact: false })).toBeVisible();
+  await expect(
+    page.getByText(`Local RPC returned no guard code at ${zeroAddress}.`, { exact: false }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Create wallet" })).toBeDisabled();
 });
 
@@ -430,20 +428,20 @@ test("a token runtime mismatch cannot open the USDC wallet", async ({ page }) =>
     const response = await route.fetch();
     const manifest = await response.json();
     // Runtime hash of the previous 18-decimal ERC20Mock fixture.
-    manifest.hashes.token =
-      "0x14ae8b3e55ca9783819bbe758406f5bbd5ab40656066110c299e8de1cb0e8ed6";
+    manifest.hashes.token = "0x14ae8b3e55ca9783819bbe758406f5bbd5ab40656066110c299e8de1cb0e8ed6";
     await route.fulfill({ json: manifest });
   });
   await page.goto("/");
-  await expect(
-    page.getByText(/Local token runtime does not match the manifest/),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Create wallet" }),
-  ).toBeDisabled();
+  await expect(page.getByText(/Local token runtime does not match the manifest/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create wallet" })).toBeDisabled();
 });
 
-for (const name of ["moduleFactory", "routerImplementation", "guardImplementation", "delayImplementation"]) {
+for (const name of [
+  "moduleFactory",
+  "routerImplementation",
+  "guardImplementation",
+  "delayImplementation",
+]) {
   test(`rejects a mismatched ${name} before enrollment`, async ({ page }) => {
     await page.route("**/local.json", async (route) => {
       const manifest = await (await route.fetch()).json();
@@ -451,7 +449,9 @@ for (const name of ["moduleFactory", "routerImplementation", "guardImplementatio
       await route.fulfill({ json: manifest });
     });
     await page.goto("/");
-    await expect(page.getByText(`Local ${name} runtime does not match the manifest.`)).toBeVisible();
+    await expect(
+      page.getByText(`Local ${name} runtime does not match the manifest.`),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Create wallet" })).toBeDisabled();
   });
 }

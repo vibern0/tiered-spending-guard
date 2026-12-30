@@ -33,12 +33,15 @@ export function estimatePasskeySlot(owner: Address, maxProofBytes: number) {
   const scalar = BigInt("0x" + "55".repeat(32));
   // 97 bytes of Safe framing, six ABI words and two padded authenticator words.
   const fieldBytes = Math.floor((maxProofBytes - 97 - 8 * 32) / 32) * 32;
-  return contractSlot(owner, encodeAbiParameters(proofTypes, [
-    `0x${"ff".repeat(32)}05ffffffff`,
-    '"origin":"https://example.invalid"'.padEnd(fieldBytes, " "),
-    scalar,
-    scalar,
-  ]));
+  return contractSlot(
+    owner,
+    encodeAbiParameters(proofTypes, [
+      `0x${"ff".repeat(32)}05ffffffff`,
+      '"origin":"https://example.invalid"'.padEnd(fieldBytes, " "),
+      scalar,
+      scalar,
+    ]),
+  );
 }
 
 export async function signPasskey(c: Credential, hash: Hex) {
@@ -67,19 +70,15 @@ export async function signPasskey(c: Credential, hash: Hex) {
   if (parsed.origin !== location.origin || parsed.crossOrigin === true)
     throw Error("Passkey origin mismatch.");
   const auth = signed.webauthn.authenticatorData;
-  if ((parseInt(auth.slice(66, 68), 16) & 5) !== 5)
-    throw Error("Passkey did not verify the user.");
+  if ((parseInt(auth.slice(66, 68), 16) & 5) !== 5) throw Error("Passkey did not verify the user.");
   return contractSlot(
     c.signer,
-    encodeAbiParameters(
-      proofTypes,
-      [
-        auth,
-        fields,
-        BigInt(sliceHex(signed.signature, 0, 32)),
-        BigInt(sliceHex(signed.signature, 32, 64)),
-      ],
-    ),
+    encodeAbiParameters(proofTypes, [
+      auth,
+      fields,
+      BigInt(sliceHex(signed.signature, 0, 32)),
+      BigInt(sliceHex(signed.signature, 32, 64)),
+    ]),
   );
 }
 
@@ -97,24 +96,35 @@ export async function verifyReconnect(c: Credential) {
   }).sign({ hash: toHex(challenge) });
   const client = JSON.parse(webauthn.clientDataJSON);
   const expected = btoa(String.fromCharCode(...challenge))
-    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
   const auth = hexToBytes(webauthn.authenticatorData);
   const digest = async (value: string) =>
     new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
   if (
-    raw.id !== c.id || client.type !== "webauthn.get" ||
-    client.origin !== location.origin || client.crossOrigin === true ||
-    client.challenge !== expected || auth.length < 37 || (auth[32] & 5) !== 5 ||
+    raw.id !== c.id ||
+    client.type !== "webauthn.get" ||
+    client.origin !== location.origin ||
+    client.crossOrigin === true ||
+    client.challenge !== expected ||
+    auth.length < 37 ||
+    (auth[32] & 5) !== 5 ||
     toHex(auth.slice(0, 32)) !== toHex(await digest(location.hostname))
-  ) throw Error("The passkey did not verify this connection.");
+  )
+    throw Error("The passkey did not verify this connection.");
   const key = await crypto.subtle.importKey(
-    "raw", new Uint8Array([4, ...hexToBytes(c.publicKey)]),
-    { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"],
+    "raw",
+    new Uint8Array([4, ...hexToBytes(c.publicKey)]),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["verify"],
   );
   const valid = await crypto.subtle.verify(
-    { name: "ECDSA", hash: "SHA-256" }, key,
+    { name: "ECDSA", hash: "SHA-256" },
+    key,
     new Uint8Array(hexToBytes(sliceHex(signature, 0, 64))),
-    new Uint8Array([...auth, ...await digest(webauthn.clientDataJSON)]),
+    new Uint8Array([...auth, ...(await digest(webauthn.clientDataJSON))]),
   );
   if (!valid) throw Error("The passkey does not match this wallet.");
 }
