@@ -37,13 +37,17 @@ export type WalletRecord = {
 };
 export type WalletState = "undeployed" | "ordinary" | "enabled" | "previous" | "blocked";
 export const KEY = "static-vault.local.v2";
+/** Scopes wallet storage by local RPC URL or by chain and Sepolia profile. */
 export function walletStorageKey(m: Pick<Manifest, "chainId" | "rpcUrl">, separate: boolean) {
   if (m.chainId === 31337) return KEY + ":" + m.rpcUrl;
   return KEY + ":" + m.chainId + (separate ? ":recipient-24h" : "");
 }
 
+/** Checks whether both inputs are strings with the same case-insensitive value. */
 export const same = (a: unknown, b: unknown) =>
   typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase();
+
+/** Returns a validation message for an invalid, zero, or self recipient, or an empty string. */
 export function recipientError(value: string, safe: Address) {
   if (!value) return "Enter the Ethereum address that will receive USDC.";
   if (!/^0x[0-9a-fA-F]{40}$/.test(value)) return "Enter 0x followed by 40 hexadecimal characters.";
@@ -54,6 +58,11 @@ export function recipientError(value: string, safe: Address) {
     return "This is your Safe’s own address. Enter a different receiving address.";
   return "";
 }
+
+/**
+ * Returns the first error for an empty list, invalid recipient, or duplicate address.
+ * An empty string means the list passed validation.
+ */
 export function listError(values: string[], safe: Address) {
   if (!values.length) return "Choose at least one withdrawal recipient.";
   for (const address of values) {
@@ -65,6 +74,10 @@ export function listError(values: string[], safe: Address) {
     : "Enter each withdrawal address only once.";
 }
 
+/**
+ * Enforces loopback HTTP for local RPC and the shared wallet-server RPC route for Sepolia.
+ * Rejects URL credentials, query strings, and fragments. Sepolia requires a sponsorship ID.
+ */
 export function assertManifest(
   m: Pick<Manifest, "chainId" | "rpcUrl" | "bundlerUrl" | "sponsorshipPolicyId">,
 ) {
@@ -104,7 +117,12 @@ export function assertManifest(
     }
   }
 }
+/** Aliases the manifest check for callers using the original helper name. */
 export const assertLocal = assertManifest;
+/**
+ * Parses a version 2 wallet record and migrates a legacy single recipient to a list.
+ * Returns null for missing or invalid data.
+ */
 export function parseRecord(raw: string | null): WalletRecord | null {
   if (!raw) return null;
   try {
@@ -138,11 +156,16 @@ export function parseRecord(raw: string | null): WalletRecord | null {
     return null;
   }
 }
+
+/** Classifies deployment and protection flags, checking deployment first. */
 export function classifyState(deployed: boolean, ordinary: boolean, enabled: boolean): WalletState {
   return !deployed ? "undeployed" : enabled ? "enabled" : ordinary ? "ordinary" : "blocked";
 }
 export const ANY_INSTANT = 2;
 
+/**
+ * Checks that the guard’s limits, instant recipient mode, and secondary signer match this profile.
+ */
 export function policyMatches(
   p: readonly unknown[],
   s: readonly unknown[],

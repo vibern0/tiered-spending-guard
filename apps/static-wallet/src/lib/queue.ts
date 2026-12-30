@@ -37,6 +37,7 @@ export type Queued = {
   readyAt: bigint;
   expiresAt: bigint;
 };
+/** Classifies a withdrawal at the given chain timestamp. The expiry timestamp is inclusive. */
 export function queueStatus(item: Queued, now: bigint) {
   if (now < item.readyAt) return "waiting";
   return now > item.expiresAt ? "expired" : "ready";
@@ -44,6 +45,7 @@ export function queueStatus(item: Queued, now: bigint) {
 
 // Scan newest first, keeping the snapshot tip fixed. Stop only after the
 // requested timestamp is covered, including its block at the page boundary.
+/** Yields backward log ranges of at most 10,000 blocks from a fixed snapshot tip. */
 async function* historyPages(client: PublicClient, tip: bigint, since: bigint) {
   const size = 10_000n;
   for (let toBlock = tip; ;) {
@@ -56,6 +58,11 @@ async function* historyPages(client: PublicClient, tip: bigint, since: bigint) {
   }
 }
 
+/**
+ * Reconstructs the active Delay queue at a fixed block and checks each log against storage.
+ * Returns the head nonce and ordered USDC transfers with their execution windows.
+ * Throws when entries are missing or differ from the approved transfer shape or recipients.
+ */
 export async function readQueue(
   client: PublicClient,
   delay: Address,
@@ -75,6 +82,7 @@ export async function readQueue(
     client.readContract({ ...contract, functionName: "txExpiration" }),
   ]);
   if (head > tail || !oldest) throw Error("Cannot verify the withdrawal queue head.");
+  /** Reads strictly decoded queue events from Delay for one block range. */
   const page = (range: { fromBlock: bigint; toBlock: bigint }) =>
     client.getLogs({ address: delay, event: added, ...range, strict: true });
   const active: Awaited<ReturnType<typeof page>> = [];
@@ -145,6 +153,9 @@ export async function readQueue(
 
 // For the pinned USDC mock, transfer emits exactly one log before the Safe records
 // the successful Delay module call. Match log positions even in multi-operation bundles.
+/**
+ * Sums today’s successful delayed USDC transfers to approved recipients through the snapshot block.
+ */
 export async function delayedUsage(
   client: PublicClient,
   safe: Address,

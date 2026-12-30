@@ -67,7 +67,10 @@ import {
 import { encodeCallOnlyBatch } from "@tiered-spending-guard/sdk/topology/multisend";
 
 type ArtifactName = keyof typeof artifacts;
+/** Returns the ABI for a bundled contract artifact. */
 const abi = (name: ArtifactName) => artifacts[name].abi as Abi;
+
+/** Encodes calldata for a function in a bundled contract artifact. */
 const data = (name: ArtifactName, functionName: string, args: readonly unknown[] = []) =>
   encodeFunctionData({ abi: abi(name), functionName, args });
 // Used only to identify an existing Safe for read-only display.
@@ -106,6 +109,7 @@ type TransferApproval = {
     address: Address;
   };
 };
+/** Encodes a protected router action with a five-minute deadline and optional cancellation nonce. */
 function transferOperation(
   guard: Address,
   token: Address,
@@ -132,6 +136,7 @@ function transferOperation(
   ]);
 }
 
+/** Packs zero-value MultiSend calls with operation flags, destinations, and calldata lengths. */
 function batch(calls: { to: Address; data: Hex; operation?: 0 | 1 }[]): Hex {
   return concatHex(
     calls.map((c) =>
@@ -145,6 +150,8 @@ function batch(calls: { to: Address; data: Hex; operation?: 0 | 1 }[]): Hex {
     ),
   );
 }
+
+/** Converts bigint fields to hex quantities in a JSON-compatible copy of the value. */
 function rpcJson(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value, (_, v) => (typeof v === "bigint" ? toHex(v) : v)));
 }
@@ -154,6 +161,7 @@ export class Wallet {
   private supportedEntryPoint?: Address;
   private verifiedRecord?: string;
   private readonly cacheKey: string;
+  /** Validates the network manifest and configures the RPC client, cache scope, and UI callbacks. */
   constructor(
     readonly manifest: Manifest,
     readonly persist: (r: WalletRecord) => void,
@@ -179,10 +187,14 @@ export class Wallet {
       ),
     });
   }
+
+  /** Fingerprints stable wallet metadata independently of the pending operation journal. */
   private recordKey(r: WalletRecord) {
     const { pending, ...stable } = r;
     return keccak256(toHex(JSON.stringify(stable)));
   }
+
+  /** Restores Sepolia bytecode only when the saved record and every expected runtime hash match. */
   private restoreVerification(r: WalletRecord) {
     if (
       this.manifest.chainId !== 11155111 ||
@@ -239,6 +251,11 @@ export class Wallet {
       /* Missing or invalid cache triggers full verification. */
     }
   }
+
+  /**
+   * Caches verified runtime bytes and the record fingerprint in memory and local storage when
+   * available.
+   */
   private saveVerification(r: WalletRecord) {
     if (this.manifest.chainId !== 11155111 || typeof localStorage === "undefined") return;
     this.verifiedRecord = this.recordKey(r);
@@ -254,6 +271,8 @@ export class Wallet {
       /* In-memory verification remains usable. */
     }
   }
+
+  /** Sends JSON-RPC to the configured bundler endpoint and preserves provider rejection codes. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- The response shape depends on the RPC method.
   async rpc(method: string, params: unknown[] = []): Promise<any> {
     const response = await fetch(this.manifest.bundlerUrl, {
@@ -273,6 +292,8 @@ export class Wallet {
     if (result.error) throw new RpcRejection(result.error.message, result.error.code);
     return result.result;
   }
+
+  /** Reads a view function using the named bundled artifact ABI. */
   async read(
     name: ArtifactName,
     address: Address,
@@ -287,7 +308,9 @@ export class Wallet {
       args,
     });
   }
+
   // Only runtime bytes checked against independent pins enter this wallet's cache.
+  /** Checks contract bytecode against its expected hash before adding it to the Sepolia cache. */
   private async runtime(address: Address, expected: Hex, label: string) {
     const key = address.toLowerCase();
     const code = this.codes.get(key) ?? (await this.client.getCode({ address }));
@@ -301,10 +324,17 @@ export class Wallet {
     if (this.manifest.chainId === 11155111) this.codes.set(key, code);
     return code;
   }
+
+  /** Checks the pinned Multicall3 runtime on Sepolia. */
   async verifyReader() {
     if (this.manifest.chainId === 11155111)
       await this.runtime(reader.address, readerHash, "Multicall3");
   }
+
+  /**
+   * Reads storage words in the requested key order. On Sepolia, checks the response address, keys,
+   * and any cached code hash before returning padded words.
+   */
   async storageWords(address: Address, storageKeys: Hex[]) {
     if (this.manifest.chainId === 31337)
       return Promise.all(storageKeys.map((slot) => this.client.getStorageAt({ address, slot })));
@@ -320,6 +350,11 @@ export class Wallet {
       return toHex(row.value, { size: 32 });
     });
   }
+
+  /**
+   * Verifies the RPC chain, pinned runtimes, router token and sponsor, and bundler EntryPoint. On
+   * Sepolia, also checks the USDC proxy implementation. Returns runtimes for topology checks.
+   */
   async preflight() {
     const m = this.manifest;
     if (m.chainId === 31337 && !m.moduleFactory)
@@ -391,6 +426,8 @@ export class Wallet {
     if (m.chainId === 11155111) this.supportedEntryPoint = m.entryPoint;
     return runtimes;
   }
+
+  /** Creates a resident, user-verified passkey and resolves its signer address through the factory. */
   async enroll(label: string): Promise<Credential> {
     this.progress(`Create your ${label} passkey`);
     const c = await createWebAuthnCredential({
@@ -413,6 +450,8 @@ export class Wallet {
     ]);
     return { id: c.id, publicKey: c.publicKey, signer };
   }
+
+  /** Extracts passkey public-key coordinates and the verifier argument for the signer factory. */
   signerArgs(c: Credential) {
     return [
       BigInt(sliceHex(c.publicKey, 0, 32)),
@@ -421,6 +460,7 @@ export class Wallet {
     ] as const;
   }
 
+  /** Encodes Safe setup with one primary passkey signer and the standard module. */
   initialization(primary: Credential): Hex {
     const m = this.manifest;
     const setup = batch([
@@ -449,6 +489,8 @@ export class Wallet {
       zeroAddress,
     ]);
   }
+
+  /** Derives the counterfactual Safe address from the factory, initializer, and salt. */
   async predict(initializer: Hex, salt: Hex) {
     const m = this.manifest;
     const creation = await this.read("factory", m.proxyFactory, "proxyCreationCode");
@@ -459,6 +501,8 @@ export class Wallet {
       bytecode: concatHex([creation, padHex(m.singleton, { size: 32 })]),
     });
   }
+
+  /** Checks the network, enrolls the primary passkey, and persists the undeployed wallet record. */
   async prepare(): Promise<WalletRecord> {
     await this.preflight();
     const primary = await this.enroll("primary");
@@ -476,6 +520,12 @@ export class Wallet {
     this.persist(record);
     return record;
   }
+
+  /**
+   * Checks saved metadata against the active network, reviewed initializer, predicted Safe
+   * address, and factory-derived signer addresses. Requires distinct primary and secondary
+   * credentials.
+   */
   async validateRecord(r: WalletRecord) {
     if (!parseRecord(JSON.stringify(r))) throw Error("Invalid saved wallet metadata.");
     if (r.chainId !== this.manifest.chainId)
@@ -503,6 +553,12 @@ export class Wallet {
     if (!same(predicted, r.safe))
       throw Error("Saved Safe address does not match its initialization.");
   }
+
+  /**
+   * Matches a pending UserOperation receipt against the onchain EntryPoint event before clearing
+   * it. Keeps unresolved submissions pending and reports confirmed reverts after clearing the
+   * journal.
+   */
   async reconcile(r: WalletRecord, observed?: Awaited<ReturnType<Wallet["rpc"]>>) {
     if (!r.pending) return;
     const receipt = observed ?? (await this.rpc("eth_getUserOperationReceipt", [r.pending.hash]));
@@ -547,6 +603,11 @@ export class Wallet {
     if (receipt.success !== true)
       throw Error(`The operation reverted (${hash}). Your wallet can be checked and retried.`);
   }
+
+  /**
+   * Wraps a zero-value destination call in module calldata and submits it as a sponsored
+   * operation.
+   */
   async submit(
     r: WalletRecord,
     to: Address,
@@ -565,6 +626,8 @@ export class Wallet {
       { factoryData, beforeBroadcast },
     );
   }
+
+  /** Reads the Safe’s EntryPoint nonce for key zero. */
   private entryPointNonce(safe: Address) {
     return this.client.readContract({
       address: this.manifest.entryPoint,
@@ -573,6 +636,11 @@ export class Wallet {
       args: [safe, 0n],
     });
   }
+
+  /**
+   * Obtains sponsorship, collects passkey approvals, and checks the EntryPoint hash. Runs any
+   * final caller check before journaling the operation, broadcasting, and polling inclusion.
+   */
   private async submitOperation(
     r: WalletRecord,
     callData: Hex,
@@ -679,6 +747,7 @@ export class Wallet {
     )
       throw Error("Operation exceeds the sponsored gas budget.");
     this.progress(`${label} · approve with your primary passkey`);
+    /** Reads EntryPoint’s hash of the current packed UserOperation. */
     const entryPointHash = () =>
       this.client.readContract({
         address: m.entryPoint,
@@ -778,6 +847,8 @@ export class Wallet {
     }
     throw Error("Still awaiting inclusion. Refresh to reconcile this operation.");
   }
+
+  /** Deploys the predicted Safe through a sponsored factory operation if it has no code yet. */
   async create(r: WalletRecord) {
     await this.validateRecord(r);
     await this.reconcile(r);
@@ -795,6 +866,11 @@ export class Wallet {
       ]),
     );
   }
+
+  /**
+   * Signs the exact Safe transaction at its current nonce, adds a secondary proof when requested,
+   * and submits the encoded execTransaction call through the selected module.
+   */
   async inner(
     r: WalletRecord,
     to: Address,
@@ -830,6 +906,8 @@ export class Wallet {
       beforeBroadcast,
     );
   }
+
+  /** Derives the router, Delay, and guard proxy addresses, deployment calldata, and runtime hashes. */
   async components(r: WalletRecord, implementation = this.manifest.guardImplementation) {
     const m = this.manifest;
     const nonce = BigInt(
@@ -840,6 +918,7 @@ export class Wallet {
         ),
       ),
     );
+    /** Derives a Zodiac proxy and encodes its factory deployment call. */
     const proxy = (implementation: Address, init: Hex) => ({
       ...zodiacModuleProxy(m.moduleFactory, implementation, init, nonce),
       calldata: data("moduleFactory", "deployModule", [implementation, init, nonce]),
@@ -877,6 +956,11 @@ export class Wallet {
       },
     };
   }
+
+  /**
+   * Checks the expected pre-install or installed Safe topology using the SDK verifier. Reuses
+   * inspected runtimes and storage slots when supplied.
+   */
   async topology(
     r: WalletRecord,
     c: Awaited<ReturnType<Wallet["components"]>>,
@@ -914,6 +998,7 @@ export class Wallet {
           },
         },
         client: {
+          /** Supplies runtime bytes from the inspection, pinned proxy check, or RPC. */
           getBytecode: async ({ address }) => {
             const code = inspected?.runtimes.get(address.toLowerCase());
             if (code) return code;
@@ -924,12 +1009,16 @@ export class Wallet {
               ? this.runtime(address, c.hashes[proxy], proxy)
               : this.client.getCode({ address });
           },
+
+          /** Reuses inspected Safe slots when available and reads other slots from RPC. */
           getStorageAt: async ({ address, slot }) => {
             const index = Object.values<Hex>(SLOT).indexOf(slot);
             if (inspected && same(address, r.safe) && index >= 0)
               return (await inspected.slots)[index + 1]; // singleton precedes guard slots
             return this.client.getStorageAt({ address, slot });
           },
+
+          /** Forwards the verifier’s runtime ABI and contract read arguments to the RPC client. */
           // eslint-disable-next-line @typescript-eslint/no-explicit-any -- The SDK verifier supplies a runtime ABI.
           readContract: (args) => this.client.readContract(args as any),
         },
@@ -937,7 +1026,9 @@ export class Wallet {
       phase,
     );
   }
+
   // The pinned ZodiacCoreCompat fixture stores its linked module list in slot 3.
+  /** Checks that the Safe is Delay’s sole upstream module in the linked list. */
   async delayUpstream(delay: Address, safe: Address) {
     const slots = [SENTINEL, safe].map((address) =>
       keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [address, 3n])),
@@ -945,6 +1036,11 @@ export class Wallet {
     const [first, last] = await this.storageWords(delay, slots);
     return same(first, padHex(safe)) && same(last, padHex(SENTINEL));
   }
+
+  /**
+   * Checks the live USDC limits, signer, recipients, Delay settings, and route-only configuration
+   * against the saved wallet profile.
+   */
   async policy(r: WalletRecord, c: Awaited<ReturnType<Wallet["components"]>>) {
     if (!r.secondary) return false;
     const g = c.guard.address,
@@ -998,7 +1094,12 @@ export class Wallet {
       routed === true
     );
   }
+
   // Display only. Signing and explicit refresh always use inspect().
+  /**
+   * Opens a Sepolia display preview when both guard slots match. Falls back to full status
+   * otherwise.
+   */
   async open(r: WalletRecord) {
     if (this.manifest.chainId !== 11155111 || r.pending || !r.secondary || !r.recipients?.length)
       return this.status(r);
@@ -1016,6 +1117,11 @@ export class Wallet {
     // Incomplete installation or an older guard needs full classification.
     return this.status(r);
   }
+
+  /**
+   * Returns wallet classification and USDC balance, optionally discarding cached verification.
+   * Reconciles pending operations before reading the balance.
+   */
   async status(r: WalletRecord, refresh = false) {
     if (refresh) {
       this.codes.clear();
@@ -1028,6 +1134,11 @@ export class Wallet {
     if (r.pending) return [await this.inspect(r), await this.tokenBalance(r.safe)] as const;
     return Promise.all([this.inspect(r), this.tokenBalance(r.safe)]);
   }
+
+  /**
+   * Checks saved metadata, network, Safe runtime, topology, and policy to classify wallet state.
+   * Reconciles pending submissions and caches verified protection on Sepolia.
+   */
   async inspect(r: WalletRecord): Promise<WalletState> {
     await this.restoreVerification(r);
     const verified = Promise.all([
@@ -1041,6 +1152,7 @@ export class Wallet {
     const storage = this.storageWords(r.safe, [toHex(0, { size: 32 }), ...Object.values(SLOT)]);
     const cachedSafe = this.codes.get(r.safe.toLowerCase());
     const c = await this.components(r);
+    /** Checks the installed topology and spending policy in parallel. */
     const checkProtection = (runtimes: Map<string, Hex>) =>
       Promise.all([
         this.topology(r, c, "after", undefined, { runtimes, slots: storage }),
@@ -1099,6 +1211,8 @@ export class Wallet {
     if (topology.ok && policy) this.saveVerification(r);
     return topology.ok && policy ? "enabled" : "blocked";
   }
+
+  /** Reads the Safe’s USDC balance in base units, optionally at a fixed block. */
   async tokenBalance(safe: Address, blockNumber?: bigint) {
     return this.client.readContract({
       address: this.manifest.token,
@@ -1108,6 +1222,11 @@ export class Wallet {
       blockNumber,
     });
   }
+
+  /**
+   * Rechecks protection, balance, and live tier before signing a protected USDC transfer. Requires
+   * an activated recipient for delayed withdrawals and returns the submitted tier.
+   */
   async send(
     r: WalletRecord,
     recipient: string,
@@ -1178,6 +1297,11 @@ export class Wallet {
     );
     return tier;
   }
+
+  /**
+   * Reads instant usage, recipient activation, and the verified Delay queue at the supplied block.
+   * Returns daily delayed usage and includes a balance on Sepolia.
+   */
   async spending(
     r: WalletRecord,
     guard: Address,
@@ -1224,12 +1348,18 @@ export class Wallet {
           );
     return { ...dailyUsage(spend, now), balance, queue, delayed, readyAt };
   }
+
+  /**
+   * Cancels or executes the selected Delay queue head after checking it before approval and
+   * broadcast. Execution requires a ready withdrawal. Cancellation requires both passkeys.
+   */
   async manageWithdrawal(r: WalletRecord, selected: Queued, action: "execute" | "cancel") {
     if ((await this.inspect(r)) !== "enabled" || !r.secondary)
       throw Error("Verify the protected USDC wallet first.");
     const c = await this.components(r);
     const recipients = r.recipients;
     if (!recipients?.length) throw Error("Missing approved USDC recipient.");
+    /** Checks that the selected nonce and hash are still at the head and execution is timely. */
     const checkHead = async () => {
       const [block, pending] = await Promise.all([
         this.client.getBlock(),
@@ -1251,6 +1381,7 @@ export class Wallet {
       return head;
     };
     const head = await checkHead();
+    /** Repeats queue-head and timing checks immediately before broadcast. */
     const recheck = async () => {
       await checkHead();
     };
@@ -1291,6 +1422,12 @@ export class Wallet {
       );
     }
   }
+
+  /**
+   * Installs protection on an eligible ordinary Safe, resuming from verified onchain
+   * prerequisites. Persists the recipient list and distinct secondary credential, then verifies
+   * installation.
+   */
   async enable(r: WalletRecord, recipients: string[]) {
     const state = await this.inspect(r);
     if (state === "enabled") return;
@@ -1314,8 +1451,11 @@ export class Wallet {
     const c = await this.components(r);
     const m = this.manifest;
     const calls: { to: Address; value: bigint; data: Hex; operation: 0 }[] = [];
+    /** Adds a zero-value call to the current setup batch. */
     const add = (to: Address, calldata: Hex) =>
       calls.push({ to, value: 0n, data: calldata, operation: 0 });
+
+    /** Submits the setup batch through MultiSendCallOnly and clears it after success. */
     const submitBatch = async (label: string) => {
       const calldata = encodeFunctionData({
         abi: parseAbi(["function multiSend(bytes)"]),

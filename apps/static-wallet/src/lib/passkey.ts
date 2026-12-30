@@ -11,6 +11,7 @@ import {
 } from "viem";
 import { toWebAuthnAccount } from "viem/account-abstraction";
 import type { Credential } from "./model";
+/** Wraps a WebAuthn proof as a single dynamic Safe contract signature for the signer. */
 function contractSlot(owner: Address, payload: Hex): Hex {
   return concatHex([
     padHex(owner, { size: 32 }),
@@ -27,6 +28,7 @@ const proofTypes = [
   { type: "uint256" },
 ] as const;
 
+/** Builds a dummy Safe signer slot sized for the WebAuthn proof budget used in gas estimation. */
 export function estimatePasskeySlot(owner: Address, maxProofBytes: number) {
   // Exercise Safe's contract-signature path with a dummy WebAuthn assertion.
   // Nonzero bytes reserve calldata gas for variable-length client data.
@@ -44,6 +46,10 @@ export function estimatePasskeySlot(owner: Address, maxProofBytes: number) {
   );
 }
 
+/**
+ * Prompts the passkey to sign the given hash and returns the encoded Safe signer slot.
+ * Rejects unsupported client data, an origin mismatch, or missing user verification.
+ */
 export async function signPasskey(c: Credential, hash: Hex) {
   const signed = await toWebAuthnAccount({
     credential: c,
@@ -84,6 +90,10 @@ export async function signPasskey(c: Credential, hash: Hex) {
 
 // A local login challenge is deliberately longer than a 32-byte operation digest.
 // No assertion is sent to the server or encoded as a Safe signature.
+/**
+ * Verifies a fresh, domain-separated browser challenge against the saved credential.
+ * Checks the credential ID, origin, relying party, user verification, and signature locally.
+ */
 export async function verifyReconnect(c: Credential) {
   const encoder = new TextEncoder();
   const challenge = new Uint8Array([
@@ -100,6 +110,7 @@ export async function verifyReconnect(c: Credential) {
     .replaceAll("/", "_")
     .replace(/=+$/, "");
   const auth = hexToBytes(webauthn.authenticatorData);
+  /** Hashes a UTF-8 string for the WebAuthn relying-party and client-data checks. */
   const digest = async (value: string) =>
     new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
   if (

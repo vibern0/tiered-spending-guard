@@ -1,10 +1,14 @@
-// Used by both the React landing page and its standalone HTML export.
+/**
+ * Adds desktop hover and scroll effects to the React landing page and its standalone HTML export.
+ * Returns cleanup for the listeners, observer, and active animation timers.
+ */
 export function startDesktopMotion(root: HTMLElement) {
   const glyphs = "ABCDEFGHJKMNPQRSTUVWXYZ0123456789#$%+=?";
   const timers = new Map<Element, number>();
   const events = new AbortController();
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
+  /** Stops a label’s animation and restores its original glyphs. */
   function settle(label: Element) {
     window.clearTimeout(timers.get(label));
     timers.delete(label);
@@ -13,12 +17,14 @@ export function startDesktopMotion(root: HTMLElement) {
       .forEach((cell) => cell.removeAttribute("data-glyph"));
   }
 
+  /** Restarts a label’s glyph reveal after the given delay in milliseconds. */
   function reveal(label: Element, delay = 0) {
     settle(label);
     const cells = Array.from(
       label.querySelectorAll<HTMLElement>(".decrypt-letter"),
     );
     let frame = 0;
+    /** Advances one frame or restores the label when motion stops. */
     function tick() {
       if (
         root.dataset["motionPaused"] === "true" ||

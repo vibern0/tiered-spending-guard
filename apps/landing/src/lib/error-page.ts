@@ -1,3 +1,4 @@
+/** Returns standalone HTML with retry and home actions for a failed page load. */
 export function renderErrorPage(): string {
   return `<!doctype html>
 <html lang="en">

@@ -1,5 +1,8 @@
 import { isAddress, type Address } from "viem";
-/** Provider output can supply prices/limits only, never the transaction being approved. */
+/**
+ * Validates gas and paymaster responses against the allowed fields and local gas caps.
+ * Returns gas quantities as bigint and checks any paymaster address against the configured sponsor.
+ */
 export function providerFields(
   input: unknown,
   kind: "gas" | "stub" | "sponsor",
@@ -67,6 +70,7 @@ export function providerFields(
 }
 
 export class RpcRejection extends Error {
+  /** Preserves the JSON-RPC error code alongside the provider message. */
   constructor(
     message: string,
     readonly code: number,
@@ -79,6 +83,7 @@ export class RpcRejection extends Error {
 // failed signer call and reports signature failure.
 // On Sepolia the placeholder estimated ~299k, while a real assertion needed
 // up to 500k in replay. Reserve headroom before the paymaster binds the gas.
+/** Applies a 650,000 verification gas floor to deployed Safe operations on Sepolia. */
 export function verificationGasForPasskey(
   estimate: bigint,
   chainId: number,
@@ -90,6 +95,10 @@ export function verificationGasForPasskey(
 // Safe4337InstantRouter validates real passkeys during validation AND execution.
 // A placeholder reverts before the bundler can size either phase. Reserve both
 // phases before sponsorship, which binds the gas limits into the signed hash.
+/**
+ * Estimates standard operations through the provided callback. Full-router operations use
+ * fixed gas limits for validation and execution on the supported test networks.
+ */
 export async function operationGas(
   chainId: number,
   fullOperation: boolean,

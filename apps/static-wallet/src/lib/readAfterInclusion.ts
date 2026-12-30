@@ -1,5 +1,9 @@
 // Bundler receipts can arrive before all read RPC replicas have the block.
 // Never retry a submission here or treat an inconsistent nonempty result as missing.
+/**
+ * Retries a read up to five times at one-second intervals on known replica lag or a missing value.
+ * Returns the last value if it remains missing and propagates unrelated read errors immediately.
+ */
 export async function readAfterInclusion<T>(
   read: () => Promise<T>,
   missing: (value: T) => boolean = () => false,

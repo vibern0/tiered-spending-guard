@@ -1,10 +1,14 @@
 import { KEY, parseRecord, type Credential, type WalletRecord } from "./model";
 
+/**
+ * Validates an exported or imported wallet, rejects pending operations, and projects backup fields.
+ */
 function checkedRecord(value: unknown): WalletRecord {
   const record = parseRecord(JSON.stringify(value));
   if (!record)
     throw Error("Invalid wallet data. Keep the original file and check the selected wallet.");
   if (record.pending) throw Error("Resolve pending operations before logging out or connecting.");
+  /** Keeps only the credential ID, public key, and signer address for the reconnect file. */
   const credential = ({ id, publicKey, signer }: Credential) => ({ id, publicKey, signer });
   const { version, chainId, safe, salt, initializer, primary, secondary, recipients } = record;
   return {
@@ -19,6 +23,7 @@ function checkedRecord(value: unknown): WalletRecord {
   };
 }
 
+/** Serializes saved wallet records in storage-key order into a hostname-bound reconnect file. */
 export function reconnectFile() {
   const wallets = Object.keys(localStorage)
     .filter((key) => key === KEY || key.startsWith(KEY + ":"))
@@ -28,6 +33,9 @@ export function reconnectFile() {
   return JSON.stringify({ format: "one-vault-v1", hostname: location.hostname, wallets });
 }
 
+/**
+ * Validates a reconnect file for the current hostname and returns records for the selected chain.
+ */
 export function readReconnectFile(text: string, chainId: number) {
   const file = JSON.parse(text);
   if (
@@ -43,6 +51,10 @@ export function readReconnectFile(text: string, chainId: number) {
   return wallets;
 }
 
+/**
+ * Checks that the backup still matches saved wallets, calls the logout endpoint, and clears browser data.
+ * Reloads the current page with Sepolia selection preserved when present.
+ */
 export async function clearSiteData(backup: string) {
   if (backup !== reconnectFile())
     throw Error("Wallet data changed. Download an updated reconnect file.");

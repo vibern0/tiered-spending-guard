@@ -4,6 +4,7 @@
 let lastCapturedError: { error: unknown; at: number } | undefined;
 const TTL_MS = 5_000;
 
+/** Stores the most recent error and its capture time for one-time retrieval. */
 function record(error: unknown) {
   lastCapturedError = { error, at: Date.now() };
 }
@@ -15,28 +16,41 @@ function record(error: unknown) {
 const CAUSE_DEPTH_LIMIT = 5;
 const DESCRIPTION_LENGTH_LIMIT = 8_000;
 
+/**
+ * Formats an error with stack traces, numeric statuses, and up to five cause levels.
+ * Caps the result at 8,000 characters for logging.
+ */
 export function describeError(error: unknown): string {
   const parts: string[] = [];
   let current: unknown = error;
   for (let depth = 0; depth < CAUSE_DEPTH_LIMIT && current != null; depth++) {
     if (!(current instanceof Error)) {
-      parts.push(typeof current === "string" ? current : safeStringify(current));
+      parts.push(
+        typeof current === "string" ? current : safeStringify(current),
+      );
       break;
     }
     const label = depth === 0 ? "" : "caused by: ";
     const status = describeStatus(current);
-    parts.push(`${label}${current.stack ?? `${current.name}: ${current.message}`}${status}`);
+    parts.push(
+      `${label}${current.stack ?? `${current.name}: ${current.message}`}${status}`,
+    );
     current = current.cause;
   }
   return parts.join("\n").slice(0, DESCRIPTION_LENGTH_LIMIT);
 }
 
+/** Formats a numeric status or statusCode, or returns an empty string. */
 function describeStatus(error: Error): string {
-  const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
+  const { status, statusCode } = error as {
+    status?: unknown;
+    statusCode?: unknown;
+  };
   const value = status ?? statusCode;
   return typeof value === "number" ? ` (status ${value})` : "";
 }
 
+/** Formats a non-Error value as JSON, falling back to string conversion. */
 function safeStringify(value: unknown): string {
   try {
     return JSON.stringify(value) ?? String(value);
@@ -45,6 +59,7 @@ function safeStringify(value: unknown): string {
   }
 }
 
+/** Narrows the value to an Error instance before expanding it for logging. */
 function isErrorLike(value: unknown): value is Error {
   return value instanceof Error;
 }
@@ -53,6 +68,7 @@ function isErrorLike(value: unknown): value is Error {
 // unhandled-error logging, which this file cannot hook directly — are both
 // recorded for consumeLastCapturedError and expanded before serialization.
 const originalConsoleError = console.error.bind(console);
+/** Captures each Error argument and forwards its expanded text to the original logger. */
 console.error = (...args: unknown[]) => {
   const expanded = args.map((arg) => {
     if (!isErrorLike(arg)) return arg;
@@ -63,12 +79,15 @@ console.error = (...args: unknown[]) => {
 };
 
 if (typeof globalThis.addEventListener === "function") {
-  globalThis.addEventListener("error", (event) => record((event as ErrorEvent).error ?? event));
+  globalThis.addEventListener("error", (event) =>
+    record((event as ErrorEvent).error ?? event),
+  );
   globalThis.addEventListener("unhandledrejection", (event) =>
     record((event as PromiseRejectionEvent).reason),
   );
 }
 
+/** Returns and clears the last captured error if it is at most five seconds old. */
 export function consumeLastCapturedError(): unknown {
   if (!lastCapturedError) return undefined;
   if (Date.now() - lastCapturedError.at > TTL_MS) {
