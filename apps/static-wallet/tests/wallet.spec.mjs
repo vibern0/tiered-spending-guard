@@ -1,3 +1,8 @@
+import { chmod, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
 import { test, expect } from "@playwright/test";
 import {
   createPublicClient,
@@ -11,6 +16,9 @@ import {
   toHex,
   zeroAddress,
 } from "viem";
+import { POST as backupOptions } from "../src/app/api/wallet-backup/options/route.ts";
+import { POST as backupVerify } from "../src/app/api/wallet-backup/verify/route.ts";
+import { migrateSQLiteWalletBackup } from "../src/server/sqliteWalletBackupStore.ts";
 
 // Record the browser request as well as Chromium's successful credential assertion.
 // Two successful signatures alone would miss an extra prompt that failed or was retried.
@@ -791,6 +799,115 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     );
     expect(await page.evaluate(() => window.passkeyRequests.length)).toBe(0);
   });
+});
+
+test("reconnects the same browser passkey after restoring a SQLite backup", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { localDeployment, chainId } = await (await request.get("/local.json")).json();
+  expect(chainId).toBe(31337);
+  const directory = await mkdtemp(join(tmpdir(), "wallet-backup-recovery-"));
+  const database = join(directory, "wallet.sqlite");
+  const copy = join(directory, "recovery.sqlite");
+  const environment = {
+    STATIC_WALLET_TEST_BUILD: "1",
+    STATIC_WALLET_LOCAL_DEPLOYMENT: localDeployment,
+    WALLET_BACKUP_STORE: "sqlite",
+    WALLET_BACKUP_SQLITE_PATH: database,
+    WALLET_BACKUP_ORIGIN: baseURL,
+  };
+  const previous = Object.fromEntries(
+    Object.keys(environment).map((name) => [name, process.env[name]]),
+  );
+  Object.assign(process.env, environment);
+
+  try {
+    const migration = new URL("../migrations/001_wallet_reconnect.sql", import.meta.url);
+    migrateSQLiteWalletBackup(database, await readFile(migration, "utf8"));
+    // Use real browser assertions and route code with a database owned by this test.
+    const verifiedIds = [];
+    await page.route("**/api/wallet-backup/*", async (route) => {
+      const request = route.request();
+      const isVerify = new URL(request.url()).pathname.endsWith("/verify");
+      const handler = isVerify ? backupVerify : backupOptions;
+      const response = await handler(
+        new Request(request.url(), {
+          method: request.method(),
+          headers: await request.allHeaders(),
+          body: request.postData(),
+        }),
+      );
+      if (isVerify && response.ok) verifiedIds.push(request.postDataJSON().assertion.id);
+      await route.fulfill({
+        status: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: await response.text(),
+      });
+    });
+
+    const keys = await virtualPasskeys(page);
+    const reconnect = page.getByRole("button", { name: "Connect with passkey", exact: true });
+    const ready = page.getByText("Wallet ready · tiered spending is off");
+    await page.goto("/");
+    await page.getByRole("button", { name: "Create wallet", exact: true }).click();
+    await expect(ready).toBeVisible();
+    const safe = (await page.locator("p.address").innerText()).toLowerCase();
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await expect(reconnect).toBeEnabled();
+    expect(await page.evaluate(() => localStorage.length)).toBe(0);
+    expect(verifiedIds).toHaveLength(1);
+
+    const pending = await page.evaluate(async (deployment) => {
+      const response = await fetch("/api/wallet-backup/options", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Wallet-Backup-Deployment": deployment,
+        },
+        body: JSON.stringify({ purpose: "restore" }),
+      });
+      return response.status;
+    }, localDeployment);
+    expect(pending).toBe(200);
+    const source = new DatabaseSync(database, { readOnly: true });
+    try {
+      await backup(source, copy);
+      await chmod(copy, 0o600);
+    } finally {
+      source.close();
+    }
+
+    await rm(database);
+    await reconnect.click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Wallet backup is unavailable.",
+    );
+    expect(await page.evaluate(() => localStorage.length)).toBe(0);
+    expect(verifiedIds).toHaveLength(1);
+
+    await copyFile(copy, database, constants.COPYFILE_EXCL);
+    await chmod(database, 0o600);
+    const restored = new DatabaseSync(database);
+    try {
+      expect(restored.prepare("DELETE FROM wallet_backup_attempts").run().changes).toBe(1);
+    } finally {
+      restored.close();
+    }
+    await page.reload();
+    await reconnect.click();
+    await expect(ready).toBeVisible();
+    expect((await page.locator("p.address").innerText()).toLowerCase()).toBe(safe);
+    expect(verifiedIds).toEqual([verifiedIds[0], verifiedIds[0]]);
+    expect(keys.enrolled).toHaveLength(1);
+  } finally {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("reports missing guard code separately and blocks enrollment", async ({ page }) => {

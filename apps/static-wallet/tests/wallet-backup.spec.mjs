@@ -362,16 +362,21 @@ test("accepts synced zero-counter assertions while recording backup state change
 });
 
 test("caps options and verification requests independently", async () => {
-  for (const [route, body, limit, ordinaryStatus] of [
-    [optionsRoute, { purpose: "restore" }, 60, 200],
-    [verifyRoute, {}, 120, 401],
-  ]) {
-    let response;
-    for (let request = 0; request <= limit; request++) {
-      response = await post(route, body);
-      if (response.status === 429) break;
-      expect(response.status).toBe(ordinaryStatus);
+  const realNow = Date.now;
+  const previousWindow = realNow() - 120_000;
+  // Isolate both rate windows from the other tests sharing this route runtime.
+  Date.now = () => previousWindow;
+  try {
+    for (const [route, body, limit, ordinaryStatus] of [
+      [optionsRoute, { purpose: "restore" }, 60, 200],
+      [verifyRoute, {}, 120, 401],
+    ]) {
+      for (let request = 0; request < limit; request++) {
+        expect((await post(route, body)).status).toBe(ordinaryStatus);
+      }
+      await failure(await post(route, body), 429);
     }
-    await failure(response, 429);
+  } finally {
+    Date.now = realNow;
   }
 });

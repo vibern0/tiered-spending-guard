@@ -1,5 +1,6 @@
 import release from "./sepolia-release.json";
 import { isAddress } from "viem";
+import { isLocalWalletTest } from "./walletNetwork";
 
 const chainId = 11155111;
 const entryPoint = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
@@ -79,7 +80,7 @@ function upstream(name: string) {
 }
 
 function configuration() {
-  if (process.env.STATIC_WALLET_TEST_BUILD === "1")
+  if (isLocalWalletTest())
     throw new ConfigurationError("Sepolia is unavailable in the local browser test fixture.");
   const rpcEndpoint = upstream("STATIC_WALLET_SEPOLIA_RPC_URL");
   const bundlerEndpoint = upstream("STATIC_WALLET_SEPOLIA_BUNDLER_URL");

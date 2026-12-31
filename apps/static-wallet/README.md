@@ -6,7 +6,7 @@ For instant USDC sends, queue requests and cancellations, the browser uses fixed
 
 The wallet applies both thresholds to the same UTC day's total instant spending. Sending 1 USDC shows 1 / 10 USDC and 1 / 30 USDC. Sending another 9.1 USDC requires both passkeys and shows 10 / 10 USDC and 10.1 / 30 USDC. Further instant sends from this wallet require both passkeys until the daily reset. Delayed withdrawals are shown separately.
 
-The updated ERC-4337 guard enforces both thresholds against the same onchain instant total, including submissions from other clients. The primary-only counter records how much was actually sent with one passkey. Older guard deployments keep their original policy. A separate local chain can recreate the same Safe address with the original owner and fresh balances and spending counters. Enable protection in Settings on that chain.
+The updated ERC-4337 guard enforces both thresholds against the same onchain instant total, including submissions from other clients. The primary-only counter records how much was actually sent with one passkey. Older guard deployments keep their original policy. Each fresh local fixture has its own wallet storage scope. Enable protection in Settings on that chain.
 
 Opening a protected Sepolia wallet uses its local record to derive the guard address, check both guard slots, and read the USDC balance once. Incomplete setup, pending submissions and guard mismatches trigger full inspection. Logged-out Sepolia startup makes no blockchain reads.
 
@@ -20,13 +20,15 @@ The wallet supports both the disposable local chain and Ethereum Sepolia. Sepoli
 
 ## Log out and reconnect
 
-Choose **Log out** and download the reconnect file. Check that the download completed before confirming **Clear site data and log out**. This clears browser storage for this origin across networks, including older wallet records. Resolve outstanding submissions first. Keep each file private and retain the original passkeys. The file contains public signer details, credential identifiers, Safe setup data and withdrawal addresses. It cannot authorize payments. The passkeys alone cannot reconstruct the setup salt.
+Resolve pending operations before choosing **Log out**. Select this wallet’s original primary passkey to save its reconnect metadata. Logout removes the active browser wallet and its verification cache after the server confirms the save. Other wallets and site data remain available. If you cancel, storage is unavailable or the record conflicts with a newer version, the browser keeps the wallet. Leave the existing browser profile intact while resolving the error.
 
-On a server configured for the original network, open **Wallet** on the same hostname and choose **Connect existing wallet**. Select the file, check the Safe address and verify your primary passkey. For a file containing multiple wallets on the same network, select one. Only the selected record is restored. Keep older files for other wallets. A previous guard stays read-only. Logging out does not delete passkeys, cancel withdrawals or move tokens.
+Open **Wallet** on the original hostname and deployment. Choose **Connect with passkey** and select the original primary passkey. Reconnect also requires a committed backup. If several wallets match, select the Safe you want to open. The browser checks the wallet onchain and verifies the primary passkey again before saving the selected wallet locally. A previous guard stays read-only. Keep the second passkey for operations that require it.
+
+The first successful logout saves a supported wallet from existing browser storage. Older local records without a deployment identity need a matching live Safe before the browser assigns them to the current fixture. File-only backups have no in-app migration path. Identify affected users before rollout.
 
 ## Local setup
 
-From the repository root, use Node 24 and the workspace lockfile. Leave `IS_SEPOLIA_TESTNET` unset for the disposable local chain.
+From the repository root, use Node 24 and the workspace lockfile. For the disposable local chain, leave `IS_SEPOLIA_TESTNET` absent from both the server environment and Next.js environment files.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -45,9 +47,46 @@ To prepare a production Next.js build:
 npm run wallet:build
 ```
 
+### Enable local reconnect storage
+
+Reconnect storage is off when `WALLET_BACKUP_STORE` is unset. Use Node 24 and a dedicated SQLite file in a directory you own outside the repository. The directory must have mode `0700` and the database mode `0600`. Use a private, persistent directory if you intend to retain records.
+
+Run the migration from the repository root before starting the server. This example uses a disposable directory and the local wallet at port 5189.
+
+```sh
+db_dir=$(mktemp -d)
+export WALLET_BACKUP_STORE=sqlite
+export WALLET_BACKUP_SQLITE_PATH="$db_dir/wallet.sqlite"
+export WALLET_BACKUP_ORIGIN=http://localhost:5189
+node apps/static-wallet/scripts/migrate-wallet-backup.mjs
+STATIC_WALLET_RPC_PORT=8555 STATIC_WALLET_UI_PORT=5189 npm run wallet:dev
+```
+
+Set `WALLET_BACKUP_ORIGIN` to the exact browser origin, without a trailing slash. The RP ID is its hostname. The development launcher passes the fixture identity to Next.js. If Next.js runs separately, set `WALLET_BACKUP_DEPLOYMENT_SCOPE` to the `localDeployment` value from the active fixture’s generated `public/local.json`. A fresh fixture gets a new identity even at the same RPC URL. Restoring a metadata database needs the original live fixture and its identity. Stopping the disposable chain discards its onchain state.
+
+For a manual recovery rehearsal, compile the contracts and run the fixture separately with `pnpm --filter @tiered-spending-guard/static-wallet local`. Start Next.js in another terminal with `npm --prefix apps/static-wallet run dev` and set the backup origin to `http://localhost:5180`. Keep the fixture running while pausing and restarting Next.js during recovery.
+
+The migration creates a private database if needed and checks its schema. Missing or incompatible storage fails closed. Keep paths and credentials in the server environment. A store or network outage can prevent logout and reconnect. Keep the wallet in the existing browser and retry once the original deployment and store are available.
+
+### SQLite recovery and retention
+
+Treat the database, sidecars and copies as private. They contain wallet setup and withdrawal addresses, credential identifiers, public verification keys, user handles and authenticator state. Active save attempts also contain a challenge and the proposed metadata. Passkey private keys stay in the authenticator. Keep assertions, challenges, identifiers and wallet data out of logs.
+
+Use SQLite’s online backup facility, such as the SQLite shell’s `.backup` command, to make a consistent copy in an owner-only directory outside the repository. Give new copies mode `0600`. To restore a copy, pause all wallet server instances using that store. Restore into a new private file, check its schema with the migration command, and clear all outstanding attempts in the recovered database before serving requests. [Node SQLite backup documentation](https://nodejs.org/download/docs/v24.13.0/api/sqlite.html)
+
+```sql
+DELETE FROM wallet_backup_attempts;
+```
+
+Point `WALLET_BACKUP_SQLITE_PATH` at the recovered file and restart the wallet server with the same origin and deployment scope. Keep the original chain running during local recovery. Reconnect with the original primary passkey and verify the Safe. A snapshot can omit subsequent saves or contain older revisions. A conflicting browser record stays local and requires reconciliation before logout.
+
+Attempts expire after five minutes and new options prune expired attempts. Committed wallet and credential metadata remain until an operator deletes them. Set an explicit retention schedule before hosted use. For authorized deletion, remove the scoped record and its outstanding save attempts, and remove credential state only when no remaining wallet depends on it. Apply retention to private copies too. Logout keeps the server backup available for reconnect.
+
+Hosted enablement requires independent review and explicit authorization. Local verification covers Chromium’s passkey APIs. Hosted storage, shared rate limits, physical authenticator coverage and recovery after loss of the original primary passkey remain open.
+
 ## Manual Sepolia test
 
-Use a newly created, disposable Safe. If the homepage shows **Previous guard · read-only**, log out, keep the reconnect file, then choose **Create wallet**. No funds move between wallets. Never use the existing ordinary Safe, a wallet holding real assets, or a mainnet wallet record. Use only faucet Sepolia ETH and Circle Sepolia USDC. The wallet submits Safe/UserOperation actions from your passkey; the Next.js server only forwards public reads and the allowlisted EntryPoint 0.7 bundler/paymaster methods.
+Use a newly created, disposable Safe. If the homepage shows **Previous guard · read-only**, leave that browser profile intact and open a fresh profile to choose **Create wallet**. Never reuse the existing ordinary Safe, a wallet holding real assets, or a mainnet wallet record. Use only faucet Sepolia ETH and Circle Sepolia USDC. The wallet submits Safe/UserOperation actions from your passkey. The Next.js RPC routes forward public reads and allowlisted EntryPoint 0.7 bundler and paymaster methods. Keep reconnect storage disabled for this manual Sepolia test until separately reviewed and authorized.
 
 The wallet requires a Pimlico Sepolia endpoint that supports EntryPoint `0x0000000071727De22E5E9d8BAf0edAc6f37da032`, the `pm_getPaymasterStubData` and `pm_getPaymasterData` methods, and ERC-7677-style sponsorship. Create a sponsorship policy in the Pimlico dashboard and set its ID as `STATIC_WALLET_SEPOLIA_SPONSORSHIP_POLICY_ID`. The server sends that ID in the ERC-7677 context for both paymaster requests and pins it before forwarding. Configure an Ethereum Sepolia read RPC and the Pimlico bundler URL with its API key. Keep provider URLs and API keys in server environment settings or a private environment file outside this repository; never commit them. For a deployed wallet, set these values in the hosting provider's server environment.
 
@@ -93,9 +132,11 @@ pnpm --filter @tiered-spending-guard/static-wallet exec playwright install chrom
 npm run wallet:test
 ```
 
-Playwright starts a fresh local Hardhat chain, bundler, paymaster and wallet UI for each run. It uses dedicated loopback ports (18547 for RPC and 15180 for the UI) and an isolated browser context with two virtual WebAuthn credentials. The runner shuts down its servers on exit. The test advances the disposable chain clock through the withdrawal cooldown.
+Playwright starts a fresh local Hardhat chain, bundler, paymaster and wallet UI for each run. It uses dedicated loopback ports (18547 for RPC and 15180 for the UI), a newly migrated private SQLite store, and isolated Chromium contexts with virtual WebAuthn credentials. The runner shuts down its servers on exit. The test advances the disposable chain clock through the withdrawal cooldown.
 
 The scenario creates a Safe, enables protection in Settings, sends 1 USDC and then 9.1 USDC, to an unlisted address and queues two 20 USDC withdrawals to different approved addresses. It reloads the page, cancels only the first entry, then executes the second after 120 seconds. It checks passkey requests and assertions by credential, both guard slots, the daily meters, token balances, block timestamps and paymaster charges.
+
+The recovery test saves a wallet, takes a consistent SQLite copy, removes the original database, and checks that reconnect fails with the wallet slot empty. It restores the copy, clears outstanding attempts and reconnects to the same Safe with the same virtual primary passkey. This case passes browser requests directly to the real backup handlers so the test can control the database copy. The main scenario also exercises save and reconnect through Next.js over localhost.
 
 The Sepolia server-route boundary can also be exercised against mock providers without sending anything to Sepolia:
 
