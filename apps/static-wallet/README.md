@@ -80,9 +80,9 @@ DELETE FROM wallet_backup_attempts;
 
 Point `WALLET_BACKUP_SQLITE_PATH` at the recovered file and restart the wallet server with the same origin and deployment scope. Keep the original chain running during local recovery. Reconnect with the original primary passkey and verify the Safe. A snapshot can omit subsequent saves or contain older revisions. A conflicting browser record stays local and requires reconciliation before logout.
 
-Attempts expire after five minutes and new options prune expired attempts. Committed wallet and credential metadata remain until an operator deletes them. Set an explicit retention schedule before hosted use. For authorized deletion, remove the scoped record and its outstanding save attempts, and remove credential state only when no remaining wallet depends on it. Apply retention to private copies too. Logout keeps the server backup available for reconnect.
+Attempts expire after five minutes and new options prune expired attempts. Committed wallet and credential metadata remain until an operator deletes them. Set an explicit retention schedule before hosted use. For authorized deletion, pause backup writes and let in-flight requests finish so a save cannot recreate the record during deletion. Clear the outstanding save attempts and the scoped record before resuming writes. Remove credential state only when no remaining wallet depends on it. Apply retention to private copies too. Logout keeps the server backup available for reconnect.
 
-Hosted enablement requires independent review and explicit authorization. Local verification covers Chromium’s passkey APIs. Hosted storage, shared rate limits, physical authenticator coverage and recovery after loss of the original primary passkey remain open.
+Hosted enablement requires independent review and explicit authorization. Before enabling Sepolia backups, bind the browser wallet slot and server backup requests to the same deployment profile, including when profiles share a browser origin. Test that tabs left open on an earlier profile cannot save or restore under the active profile. Local verification covers Chromium’s passkey APIs. Hosted storage, shared rate limits, physical authenticator coverage and recovery after loss of the original primary passkey remain open.
 
 ## Manual Sepolia test
 
