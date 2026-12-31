@@ -22,7 +22,12 @@ export type Manifest = {
   | "paymaster"
   | "token",
   Address
-> & { recipient?: Address; tokenImplementation?: Address; sponsorshipPolicyId?: string };
+> & {
+    recipient?: Address;
+    tokenImplementation?: Address;
+    sponsorshipPolicyId?: string;
+    localDeployment?: string;
+  };
 export type Credential = { id: string; publicKey: Hex; signer: Address };
 export type WalletRecord = {
   version: 2;
@@ -37,9 +42,20 @@ export type WalletRecord = {
 };
 export type WalletState = "undeployed" | "ordinary" | "enabled" | "previous" | "blocked";
 export const KEY = "static-vault.local.v2";
-/** Scopes wallet storage by local RPC URL or by chain and Sepolia profile. */
-export function walletStorageKey(m: Pick<Manifest, "chainId" | "rpcUrl">, separate: boolean) {
-  if (m.chainId === 31337) return KEY + ":" + m.rpcUrl;
+export function validDeployment(value: unknown): value is string {
+  return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value);
+}
+
+/** Scopes wallet storage by local fixture instance or by chain and Sepolia profile. */
+export function walletStorageKey(
+  m: Pick<Manifest, "chainId" | "rpcUrl" | "localDeployment">,
+  separate: boolean,
+) {
+  if (m.chainId === 31337) {
+    if (!validDeployment(m.localDeployment))
+      throw Error("Local wallet fixture identity is missing.");
+    return KEY + ":" + m.rpcUrl + ":deployment:" + m.localDeployment;
+  }
   return KEY + ":" + m.chainId + (separate ? ":recipient-24h" : "");
 }
 
@@ -79,7 +95,10 @@ export function listError(values: string[], safe: Address) {
  * Rejects URL credentials, query strings, and fragments. Sepolia requires a sponsorship ID.
  */
 export function assertManifest(
-  m: Pick<Manifest, "chainId" | "rpcUrl" | "bundlerUrl" | "sponsorshipPolicyId">,
+  m: Pick<
+    Manifest,
+    "chainId" | "rpcUrl" | "bundlerUrl" | "sponsorshipPolicyId" | "localDeployment"
+  >,
 ) {
   if (m.chainId !== 31337 && m.chainId !== 11155111)
     throw Error("Only local testnet and Sepolia are supported.");
@@ -89,6 +108,8 @@ export function assertManifest(
       throw Error("Wallet RPC endpoints cannot contain credentials or query parameters.");
     return u;
   });
+  if (m.chainId === 31337 && !validDeployment(m.localDeployment))
+    throw Error("Local wallet fixture identity is missing. Restart the disposable wallet testnet.");
   if (
     m.chainId === 31337 &&
     endpoints.some(

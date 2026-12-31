@@ -377,6 +377,12 @@ export async function walletBackupResponse(request: Request, endpoint: Endpoint)
     const connection = getWalletBackupStore();
     if (!connection) reject(503);
     try {
+      if (
+        endpoint === "options" &&
+        connection.chainId === 31337 &&
+        request.headers.get("x-wallet-backup-deployment") !== connection.deployment
+      )
+        reject(401);
       const context = { ...relyingParty, ...connection };
       const result = await (endpoint === "options"
         ? issueOptions(body, context)

@@ -318,7 +318,11 @@ test.describe("SQLite wallet backup store", () => {
     expect(configured?.scope).toBe(scope);
     expect(configured?.chainId).toBe(31337);
     configured?.close();
-    const sepolia = getWalletBackupStore({ ...environment, IS_SEPOLIA_TESTNET: "" });
+    const localLaunch = { ...environment, STATIC_WALLET_LOCAL_DEPLOYMENT: "fixture-at-same-port" };
+    const generated = getWalletBackupStore(localLaunch);
+    expect(generated?.scope).toBe("31337:fixture-at-same-port");
+    generated?.close();
+    const sepolia = getWalletBackupStore({ ...localLaunch, IS_SEPOLIA_TESTNET: "" });
     expect(sepolia?.scope).toBe("11155111:fixture-one");
     sepolia?.close();
     chmodSync(path, 0o644);

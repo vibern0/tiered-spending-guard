@@ -86,6 +86,7 @@ async function main() {
   const sponsor = privateKeyToAccount(generatePrivateKey());
   const manifest = {
     chainId: 31337,
+    localDeployment: randomUUID(),
     rpcUrl,
     bundlerUrl: rpcUrl,
     entryPoint: EP,
@@ -391,7 +392,10 @@ async function main() {
     );
     const nextBin = requireFromWallet.resolve("next/dist/bin/next");
     const uiPort = String(process.env.STATIC_WALLET_UI_PORT || 5180);
-    const env = { ...process.env };
+    const env = {
+      ...process.env,
+      STATIC_WALLET_LOCAL_DEPLOYMENT: manifest.localDeployment,
+    };
     let backupDirectory;
     if (e2e) {
       backupDirectory = mkdtempSync(path.join(tmpdir(), "static-wallet-e2e-"));
@@ -399,7 +403,6 @@ async function main() {
         STATIC_WALLET_TEST_BUILD: "1",
         WALLET_BACKUP_STORE: "sqlite",
         WALLET_BACKUP_SQLITE_PATH: path.join(backupDirectory, "wallet.sqlite"),
-        WALLET_BACKUP_DEPLOYMENT_SCOPE: randomUUID(),
         WALLET_BACKUP_ORIGIN: "http://localhost:" + uiPort,
       });
     }

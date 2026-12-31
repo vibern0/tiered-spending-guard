@@ -50,7 +50,10 @@ export const walletActions = {
       const snapshot = storage.snapshot();
       if (!candidate) {
         wallet.progress("Choose your original primary passkey.");
-        const choices = await restoreWalletBackups(wallet.manifest.chainId);
+        const choices = await restoreWalletBackups(
+          wallet.manifest.chainId,
+          wallet.manifest.localDeployment,
+        );
         if (choices.length > 1) {
           storage.assertSnapshot(snapshot);
           selectWallet(choices);
@@ -97,7 +100,7 @@ export const walletActions = {
       const backup = backupRecord(active);
       const snapshot = await storage.logoutSnapshot(wallet, active);
       wallet.progress("Verify your primary passkey to save this wallet.");
-      await saveWalletBackup(backup, snapshot.revision);
+      await saveWalletBackup(backup, snapshot.revision, wallet.manifest.localDeployment);
       snapshot.clear();
       setRecord(null);
       return { state: undefined, balance: undefined };

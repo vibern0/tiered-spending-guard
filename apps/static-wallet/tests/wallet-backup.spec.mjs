@@ -17,6 +17,7 @@ const names = [
   "WALLET_BACKUP_STORE",
   "WALLET_BACKUP_SQLITE_PATH",
   "WALLET_BACKUP_DEPLOYMENT_SCOPE",
+  "STATIC_WALLET_LOCAL_DEPLOYMENT",
   "WALLET_BACKUP_ORIGIN",
   "IS_SEPOLIA_TESTNET",
 ];
@@ -34,6 +35,7 @@ test.beforeEach(() => {
     WALLET_BACKUP_ORIGIN: origin,
   });
   delete process.env.IS_SEPOLIA_TESTNET;
+  delete process.env.STATIC_WALLET_LOCAL_DEPLOYMENT;
   migrateSQLiteWalletBackup(process.env.WALLET_BACKUP_SQLITE_PATH, migration);
 });
 
@@ -103,7 +105,13 @@ function post(route, payload, headers = {}) {
     new Request(origin + "/api/wallet-backup/" + path, {
       method: "POST",
       body: JSON.stringify(payload),
-      headers: { origin, "content-type": "application/json", ...headers },
+      headers: {
+        origin,
+        "content-type": "application/json",
+        "x-wallet-backup-deployment":
+          process.env.STATIC_WALLET_LOCAL_DEPLOYMENT ?? process.env.WALLET_BACKUP_DEPLOYMENT_SCOPE,
+        ...headers,
+      },
     }),
   );
 }
@@ -242,6 +250,31 @@ test("rejects expired or wrong-deployment attempts", async () => {
   const attempt = await ceremony("save", { record: key.record });
   process.env.WALLET_BACKUP_DEPLOYMENT_SCOPE = "different-fixture";
   await failure(await verify(attempt, key.assertion(attempt.options.challenge)));
+});
+
+test("a fresh local deployment rejects stale options and keeps the original backup scoped", async () => {
+  const key = authenticator();
+  process.env.STATIC_WALLET_LOCAL_DEPLOYMENT = "old-fixture";
+  expect((await save(key)).status).toBe(200);
+  const oldAttempt = await ceremony("save", { record: key.record });
+  process.env.STATIC_WALLET_LOCAL_DEPLOYMENT = "fresh-fixture";
+
+  for (const deployment of ["old-fixture", ""]) {
+    const headers = { "x-wallet-backup-deployment": deployment };
+    await failure(await post(optionsRoute, { purpose: "save", record: key.record }, headers));
+    await failure(await post(optionsRoute, { purpose: "restore" }, headers));
+  }
+  await failure(await verify(oldAttempt, key.assertion(oldAttempt.options.challenge)));
+  const fresh = await ceremony("restore");
+  expect(await (await verify(fresh, key.assertion(fresh.options.challenge))).json()).toEqual({
+    records: [],
+  });
+
+  process.env.STATIC_WALLET_LOCAL_DEPLOYMENT = "old-fixture";
+  const old = await ceremony("restore");
+  expect(await (await verify(old, key.assertion(old.options.challenge))).json()).toEqual({
+    records: [{ record: key.record, revision: 1 }],
+  });
 });
 
 test("requires same-origin JSON and rejects oversized and unreviewed inputs", async () => {

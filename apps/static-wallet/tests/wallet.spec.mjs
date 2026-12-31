@@ -123,6 +123,8 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   const config = await response.json();
   expect(config.rpcUrl).toBe("http://127.0.0.1:18547");
   expect(config.bundlerUrl).toBe(config.rpcUrl);
+  const legacyRpcKey = "static-vault.local.v2:" + config.rpcUrl;
+  const storageKey = legacyRpcKey + ":deployment:" + config.localDeployment;
   const chain = createPublicClient({ transport: http(config.rpcUrl) });
   expect(await chain.getChainId()).toBe(31337);
   const tokenMetadata = { address: config.token, abi: erc20Abi };
@@ -337,7 +339,6 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     expect(await tokenBalance(unlisted)).toBe(initial);
   });
   await test.step("Preserve a submitted transfer across navigation, tabs and reload", async () => {
-    const storageKey = "static-vault.local.v2:" + config.rpcUrl;
     const pending = () =>
       page.evaluate((key) => JSON.parse(localStorage.getItem(key))?.pending?.hash, storageKey);
     let withheld = 0;
@@ -487,7 +488,6 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
   await test.step("Save and reconnect with the original primary passkey", async () => {
     await link("Wallet").click();
     await keys.keepPrimary(primary);
-    const storageKey = "static-vault.local.v2:" + config.rpcUrl;
     const record = () => page.evaluate((key) => localStorage.getItem(key), storageKey);
     const legacyCache = "static-vault.verified.v1:" + keccak256(toHex(JSON.stringify(config)));
     const walletCache = legacyCache + ":" + safe.toLowerCase();
@@ -738,6 +738,58 @@ test("create a Safe, enable protection, spend, queue, cancel and execute with sp
     await link("Send").click();
     await expect(button("Send USDC")).toBeEnabled();
     expect(keys.enrolled).toHaveLength(2);
+  });
+  await test.step("Separate a reset fixture at the same local RPC URL", async () => {
+    // A deployed unbound wallet on this chain can be assigned without submitting anything.
+    const original = await page.evaluate(
+      ({ storageKey, legacyRpcKey }) => {
+        const current = localStorage.getItem(storageKey);
+        localStorage.setItem(legacyRpcKey, current);
+        localStorage.removeItem(storageKey);
+        return current;
+      },
+      { storageKey, legacyRpcKey },
+    );
+    await page.goto("/");
+    await expect(page.getByText("Tiered spending enabled")).toBeVisible();
+    const migrated = await page.evaluate((key) => localStorage.getItem(key), storageKey);
+    expect(JSON.parse(migrated).walletSession.revision).toBeUndefined();
+
+    const reset = "reset-fixture";
+    const freshKey = legacyRpcKey + ":deployment:" + reset;
+    await page.evaluate(
+      ({ oldKey, raw }) =>
+        localStorage.setItem("static-vault.local.v2", localStorage.getItem(oldKey) || raw),
+      { oldKey: legacyRpcKey, raw: original },
+    );
+    await page.route("**/local.json", (route) =>
+      route.fulfill({ json: { ...config, localDeployment: reset } }),
+    );
+    // The pinned fixture contracts have the same addresses, while the old Safe has no code.
+    await page.route(config.rpcUrl + "/", (route) => {
+      const request = route.request().postDataJSON();
+      if (
+        request?.method !== "eth_getCode" ||
+        request.params[0].toLowerCase() !== safe.toLowerCase()
+      )
+        return route.continue();
+      return route.fulfill({ json: { jsonrpc: "2.0", id: request.id, result: "0x" } });
+    });
+    await page.reload();
+    await expect(button("Connect with passkey")).toBeEnabled();
+    expect(
+      await page.evaluate(
+        (keys) => keys.map((key) => localStorage.getItem(key)),
+        [storageKey, legacyRpcKey, "static-vault.local.v2", freshKey],
+      ),
+    ).toEqual([migrated, original, original, null]);
+
+    // The fixture manifest and running backup process disagree. No passkey prompt is issued.
+    await button("Connect with passkey").click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Wallet backup could not be verified or committed.",
+    );
+    expect(await page.evaluate(() => window.passkeyRequests.length)).toBe(0);
   });
 });
 

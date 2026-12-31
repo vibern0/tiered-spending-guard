@@ -6,10 +6,12 @@ export type WalletBackup = { record: BackupRecord; revision: number };
 type Ceremony =
   { purpose: "save"; record: BackupRecord; expectedRevision?: number } | { purpose: "restore" };
 
-async function post(endpoint: "options" | "verify", body: object) {
+async function post(endpoint: "options" | "verify", body: object, localDeployment?: string) {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (localDeployment) headers.set("X-Wallet-Backup-Deployment", localDeployment);
   const response = await fetch("/api/wallet-backup/" + endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     cache: "no-store",
     redirect: "error",
     body: JSON.stringify(body),
@@ -58,8 +60,8 @@ function requestOptions(
   };
 }
 
-async function finish(ceremony: Ceremony) {
-  const begin = await post("options", ceremony);
+async function finish(ceremony: Ceremony, localDeployment?: string) {
+  const begin = await post("options", ceremony, localDeployment);
   if (typeof begin?.attemptId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(begin.attemptId))
     throw Error("Invalid wallet backup challenge.");
   const publicKey = requestOptions(begin.options, ceremony.purpose);
@@ -82,13 +84,20 @@ export function validRevision(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-export async function saveWalletBackup(record: BackupRecord, expectedRevision?: number) {
-  const { result } = await finish({ purpose: "save", record, expectedRevision });
+export async function saveWalletBackup(
+  record: BackupRecord,
+  expectedRevision: number | undefined,
+  localDeployment?: string,
+) {
+  const { result } = await finish({ purpose: "save", record, expectedRevision }, localDeployment);
   if (!validRevision(result?.revision)) throw Error("Wallet backup was not acknowledged.");
 }
 
-export async function restoreWalletBackups(chainId: number): Promise<WalletBackup[]> {
-  const { credentialId, result } = await finish({ purpose: "restore" });
+export async function restoreWalletBackups(
+  chainId: number,
+  localDeployment?: string,
+): Promise<WalletBackup[]> {
+  const { credentialId, result } = await finish({ purpose: "restore" }, localDeployment);
   if (!Array.isArray(result?.records)) throw Error("Invalid saved wallet backup.");
   const safes = new Set<string>();
   const records = result.records.map((entry: unknown) => {
