@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { WalletShell } from "../../components/WalletShell";
-import { isSepoliaWallet } from "../../server/walletNetwork";
+import { isSepoliaWallet } from "../walletNetwork";
 import { WalletProvider } from "../../wallet-session/WalletProvider";
 
 export default async function WalletLayout({ children }: { children: ReactNode }) {

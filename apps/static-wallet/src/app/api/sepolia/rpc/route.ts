@@ -1,4 +1,4 @@
-import { forwardSepoliaRpc } from "../../../../server/sepolia";
+import { forwardSepoliaRpc } from "../sepolia";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

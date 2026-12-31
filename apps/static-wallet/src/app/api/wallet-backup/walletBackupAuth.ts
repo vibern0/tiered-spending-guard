@@ -5,9 +5,9 @@ import {
   type AuthenticationResponseJSON,
 } from "@simplewebauthn/server";
 import { cose, decodeClientDataJSON, isoCBOR } from "@simplewebauthn/server/helpers";
-import { parseRecord } from "../lib/model";
+import { parseRecord } from "../../../lib/model";
 import { getWalletBackupStore } from "./walletBackupConfig";
-import { isSepoliaWallet } from "./walletNetwork";
+import { isSepoliaWallet } from "../../walletNetwork";
 import type { BackupAttempt, BackupRecord, WalletBackupStore } from "./walletBackupStore";
 
 const attemptLifetime = 300_000;

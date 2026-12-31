@@ -13,7 +13,7 @@ describe("Static wallet proxy bindings", function () {
       manifest,
     } = require("../../scripts/static-wallet/sepolia-release.cjs");
     expect(manifest).to.deep.equal(
-      require("../../../../apps/static-wallet/src/server/sepolia-release.json"),
+      require("../../../../apps/static-wallet/src/app/api/sepolia/sepolia-release.json"),
     );
   });
 

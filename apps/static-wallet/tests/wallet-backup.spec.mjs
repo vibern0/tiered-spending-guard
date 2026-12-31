@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { POST as optionsRoute } from "../src/app/api/wallet-backup/options/route.ts";
 import { POST as verifyRoute } from "../src/app/api/wallet-backup/verify/route.ts";
-import { migrateSQLiteWalletBackup } from "../src/server/sqliteWalletBackupStore.ts";
+import { migrateSQLiteWalletBackup } from "../src/app/api/wallet-backup/sqliteWalletBackupStore.ts";
 
 const origin = "http://localhost:15180";
 const migration = readFileSync(

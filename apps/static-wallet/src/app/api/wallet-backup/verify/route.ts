@@ -1,4 +1,4 @@
-import { walletBackupResponse } from "../../../../server/walletBackupAuth";
+import { walletBackupResponse } from "../walletBackupAuth";
 
 export const runtime = "nodejs";
 

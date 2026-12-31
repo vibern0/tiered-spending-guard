@@ -1,6 +1,6 @@
 import release from "./sepolia-release.json";
 import { isAddress } from "viem";
-import { isLocalWalletTest } from "./walletNetwork";
+import { isLocalWalletTest } from "../../walletNetwork";
 
 const chainId = 11155111;
 const entryPoint = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";

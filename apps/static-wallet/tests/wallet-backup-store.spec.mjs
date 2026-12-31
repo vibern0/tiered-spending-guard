@@ -7,8 +7,8 @@ import { expect, test } from "@playwright/test";
 import {
   migrateSQLiteWalletBackup,
   openSQLiteWalletBackup,
-} from "../src/server/sqliteWalletBackupStore.ts";
-import { getWalletBackupStore } from "../src/server/walletBackupConfig.ts";
+} from "../src/app/api/wallet-backup/sqliteWalletBackupStore.ts";
+import { getWalletBackupStore } from "../src/app/api/wallet-backup/walletBackupConfig.ts";
 
 const migration = readFileSync(
   new URL("../migrations/001_wallet_reconnect.sql", import.meta.url),
@@ -207,7 +207,10 @@ function backupStoreContract(openFixture) {
 }
 
 function consumeWorker(databasePath, args, gate) {
-  const moduleUrl = new URL("../src/server/sqliteWalletBackupStore.ts", import.meta.url).href;
+  const moduleUrl = new URL(
+    "../src/app/api/wallet-backup/sqliteWalletBackupStore.ts",
+    import.meta.url,
+  ).href;
   const worker = new Worker(
     `
       const { parentPort, workerData } = require("node:worker_threads");

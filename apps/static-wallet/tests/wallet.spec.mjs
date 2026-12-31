@@ -18,7 +18,7 @@ import {
 } from "viem";
 import { POST as backupOptions } from "../src/app/api/wallet-backup/options/route.ts";
 import { POST as backupVerify } from "../src/app/api/wallet-backup/verify/route.ts";
-import { migrateSQLiteWalletBackup } from "../src/server/sqliteWalletBackupStore.ts";
+import { migrateSQLiteWalletBackup } from "../src/app/api/wallet-backup/sqliteWalletBackupStore.ts";
 
 // Record the browser request as well as Chromium's successful credential assertion.
 // Two successful signatures alone would miss an extra prompt that failed or was retried.

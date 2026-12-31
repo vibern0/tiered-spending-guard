@@ -47,7 +47,7 @@ Chain 11155111. The configured RPC, PublicNode and Tenderly agreed on block 1236
 | TieredSpendingGuard4337 | `0x4570bEaC640FB419a5b7eEf4822419f2Dd1E4FAc` | [12363908](https://sepolia.etherscan.io/tx/0xfedcf8a18bd5e50a3c6312c59376975710e1b22f10ac45162e5b8f4192d5d87e) |
 | Zodiac Delay fixture | `0x7dc46B89A6E35D2c99A233b79B01Ba82bf32a45c` | [12363909](https://sepolia.etherscan.io/tx/0xbe486db54dc539ebfa2aebf9c76b1bf5e406a6575d62a94a02b0c8a8b5d199f3) |
 
-Generate the current unsigned CreateCall inputs from the root after core compilation with `node packages/core/scripts/static-wallet/sepolia-release.cjs`. Pass `--manifest` to reproduce just the [runtime pins](../../../../apps/static-wallet/src/server/sepolia-release.json). The shared router hardcodes the standard module, EntryPoint, token and paymaster. Changing one requires a reviewed release. No server deployment endpoint or key exists.
+Generate the current unsigned CreateCall inputs from the root after core compilation with `node packages/core/scripts/static-wallet/sepolia-release.cjs`. Pass `--manifest` to reproduce just the [runtime pins](../../../../apps/static-wallet/src/app/api/sepolia/sepolia-release.json). The shared router hardcodes the standard module, EntryPoint, token and paymaster. Changing one requires a reviewed release. No server deployment endpoint or key exists.
 
 ### Read-only Pimlico sizing
 

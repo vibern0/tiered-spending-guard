@@ -1,4 +1,4 @@
-import { ConfigurationError, getSepoliaManifest } from "../../../../server/sepolia";
+import { ConfigurationError, getSepoliaManifest } from "../sepolia";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,4 +1,4 @@
-import type { WalletRecord } from "../lib/model";
+import type { WalletRecord } from "../../../lib/model";
 
 export type BackupRecord = Omit<WalletRecord, "pending">;
 export type BackupRecordWithRevision = { record: BackupRecord; revision: number };

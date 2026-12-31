@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { migrateSQLiteWalletBackup } from "../src/server/sqliteWalletBackupStore.ts";
+import { migrateSQLiteWalletBackup } from "../src/app/api/wallet-backup/sqliteWalletBackupStore.ts";
 
 const path = process.env.WALLET_BACKUP_SQLITE_PATH;
 try {

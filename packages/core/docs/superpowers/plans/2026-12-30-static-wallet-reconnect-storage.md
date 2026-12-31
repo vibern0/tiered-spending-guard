@@ -31,7 +31,7 @@
 
 ### Task 1: Storage contract and local SQLite
 
-**Files:** Create `apps/static-wallet/migrations/001_wallet_reconnect.sql`, `apps/static-wallet/src/server/walletBackupStore.ts`, `apps/static-wallet/src/server/sqliteWalletBackupStore.ts` and `apps/static-wallet/tests/wallet-backup-store.spec.mjs`.
+**Files:** Create `apps/static-wallet/migrations/001_wallet_reconnect.sql`, `apps/static-wallet/src/app/api/wallet-backup/walletBackupStore.ts`, `apps/static-wallet/src/app/api/wallet-backup/sqliteWalletBackupStore.ts` and `apps/static-wallet/tests/wallet-backup-store.spec.mjs`.
 
 **Interfaces:** `BackupRecord = Omit<WalletRecord, "pending">`. `WalletBackupStore` exposes async `putAttempt(attempt)`, `consumeAttempt(id, scope, now)`, `findCredential(lookup)`, `commitSave(input)`, `commitRestore(input)` and `pruneExpiredAttempts(now)`. Type payloads in the shared module. Save returns committed revision. Restore returns scoped records and revisions. Commit inputs include the verified binding and prior verifier state. Routes consume this interface only.
 
@@ -43,7 +43,7 @@
 
 ### Task 2: Passkey save and restore routes
 
-**Files:** Create `apps/static-wallet/src/server/walletBackupAuth.ts`, `apps/static-wallet/src/app/api/wallet-backup/options/route.ts`, `apps/static-wallet/src/app/api/wallet-backup/verify/route.ts` and `apps/static-wallet/tests/wallet-backup.spec.mjs`.
+**Files:** Create `apps/static-wallet/src/app/api/wallet-backup/walletBackupAuth.ts`, `apps/static-wallet/src/app/api/wallet-backup/options/route.ts`, `apps/static-wallet/src/app/api/wallet-backup/verify/route.ts` and `apps/static-wallet/tests/wallet-backup.spec.mjs`.
 
 **Interfaces:** `POST /api/wallet-backup/options` takes `{ purpose: "save" | "restore", record?, expectedRevision? }`. Returns `{ attemptId, options }`. Save requires the record. Restore takes purpose only. `POST /api/wallet-backup/verify` takes `{ attemptId, assertion }`. Returns `{ revision }` for save or `{ records: [{ record, revision }] }` for restore.
 
@@ -65,7 +65,7 @@
 
 Deferred. Static-wallet hosting has no selected D1 runtime. The local SQLite implementation and recovery checks proceed independently.
 
-**Files:** Add `apps/static-wallet/src/server/d1WalletBackupStore.ts` and binding composition for the chosen server runtime. Reuse shared schema and connector tests. Keep current Next.js hosting setup for local SQLite work.
+**Files:** Add `apps/static-wallet/src/app/api/wallet-backup/d1WalletBackupStore.ts` and binding composition for the chosen server runtime. Reuse shared schema and connector tests. Keep current Next.js hosting setup for local SQLite work.
 
 - [ ] If D1 is selected, verify the hosting runtime can supply a server-side `WALLET_BACKUP_DB` binding to the existing Next.js routes. Use runtime preview and a disposable D1 database. Keep `node:sqlite` out of the Worker bundle. Check compatibility of the pinned WebAuthn verifier. Treat any app runtime migration as a separate review. [Cloudflare Next.js guide](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/)
 - [ ] Implement the same store contract with bound prepared statements. Apply the same migrations through D1 tooling. Use atomic conditional statements and D1 `batch()` for grouped writes. D1 rejects explicit transaction control statements. Guard every dependent mutation on the expected state. A zero-row conditional write does not roll back a batch by itself. Keep auth reads on the primary for first release. [D1 SQL transactions](https://developers.cloudflare.com/d1/sql-api/sql-statements/)

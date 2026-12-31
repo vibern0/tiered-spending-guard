@@ -1,7 +1,7 @@
-import { validDeployment } from "../lib/model";
+import { validDeployment } from "../../../lib/model";
 import { openSQLiteWalletBackup } from "./sqliteWalletBackupStore";
 import type { WalletBackupStore } from "./walletBackupStore";
-import { isSepoliaWallet } from "./walletNetwork";
+import { isSepoliaWallet } from "../../walletNetwork";
 
 /** Selects the connector and deployment scope from server configuration only. */
 export function getWalletBackupStore(env = process.env): {
